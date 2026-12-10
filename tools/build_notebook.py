@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 CELL_SETUP = '''#@title 1 · Clonar el lanzador { display-mode: "form" }
-REPO_URL = "https://github.com/YOUR_USER/sd-colab-launcher"  #@param {type:"string"}
+REPO_URL = "https://github.com/JonathanMartinezB/sd-colab-launcher"  #@param {type:"string"}
 BRANCH = "main"  #@param {type:"string"}
 
 import os, subprocess, sys
