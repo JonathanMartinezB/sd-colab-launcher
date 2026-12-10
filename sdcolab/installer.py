@@ -1,0 +1,174 @@
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from .config import (EMBEDDINGS, EXTENSIONS, FORGE_FAMILY, LATENT_MODIFIER_DIR,
+                     SHARED_SUBDIRS, Config, UISpec)
+from .downloader import Entry, download_entry
+from .util import CommandError, run, say
+
+_SHA = re.compile(r"^[0-9a-f]{7,40}$")
+
+
+@dataclass
+class Result:
+    label: str
+    ok: bool
+    detail: str = ""
+
+
+def is_sha(ref: str) -> bool:
+    return bool(_SHA.match(ref))
+
+
+def repo_name(url: str) -> str:
+    return url.rstrip("/").removesuffix(".git").rsplit("/", 1)[-1]
+
+
+def build_commandline(spec: UISpec, cfg: Config) -> str:
+    import shlex
+    parts = list(spec.flags) + ["--port", str(cfg.port)]
+    if cfg.gradio_auth:
+        parts += ["--gradio-auth", cfg.gradio_auth]
+    s = " ".join(shlex.quote(p) for p in parts)
+    return f"{s} {cfg.extra_args}".strip()
+
+
+def check_gpu() -> str:
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
+                             capture_output=True, text=True, timeout=20, check=True).stdout.strip()
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise SystemExit("No hay GPU NVIDIA visible. Colab: Entorno de ejecución > Cambiar tipo > GPU.") from exc
+    if not out:
+        raise SystemExit("nvidia-smi no listó ninguna GPU.")
+    return out
+
+
+def ensure_tools() -> str:
+    """Devuelve la ruta de uv. Instala aria2 y uv si faltan."""
+    if not shutil.which("git"):
+        run(["apt-get", "install", "-y", "-qq", "git"])
+    if not shutil.which("aria2c"):
+        try:
+            run(["apt-get", "install", "-y", "-qq", "aria2"], quiet=True)
+        except CommandError:
+            say("! aria2 no se pudo instalar; uso curl (más lento).")
+    if not shutil.which("uv"):
+        run([sys.executable, "-m", "pip", "install", "-q", "uv"], quiet=True)
+    uv = shutil.which("uv")
+    if not uv:
+        raise SystemExit("uv no quedó en PATH tras instalarlo.")
+    return uv
+
+
+def clone_ui(spec: UISpec, ref: str, dest: Path, update: bool) -> None:
+    branch = ref or spec.branch
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    if (dest / ".git").is_dir():
+        if update and not (branch and is_sha(branch)):
+            if run(["git", "-C", str(dest), "pull", "--ff-only"], env=env, check=False) != 0:
+                say("! git pull falló (cambios locales o rama distinta); sigo con lo que hay.")
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if branch and is_sha(branch):
+        run(["git", "clone", spec.repo, str(dest)], env=env)
+        run(["git", "-C", str(dest), "checkout", branch], env=env)
+        return
+    cmd = ["git", "clone", "--depth", "1"]
+    if branch:
+        cmd += ["--branch", branch]
+    run(cmd + [spec.repo, str(dest)], env=env)
+
+
+def venv_python(venv: Path) -> Path:
+    return venv / "bin" / "python"
+
+
+def make_venv(spec: UISpec, venv: Path, uv: str) -> Path:
+    py = venv_python(venv)
+    if py.exists():
+        have = subprocess.run([str(py), "-c", "import sys;print('%d.%d' % sys.version_info[:2])"],
+                              capture_output=True, text=True).stdout.strip()
+        if have == spec.python:
+            return py
+        shutil.rmtree(venv)
+    run([uv, "venv", str(venv), "--python", spec.python, "--seed"])
+    if spec.setuptools_pin:
+        run([uv, "pip", "install", "--python", str(py), f"setuptools=={spec.setuptools_pin}"], quiet=True)
+    return py
+
+
+def link_shared(ui_dir: Path, shared: Path) -> None:
+    for rel in SHARED_SUBDIRS.values():
+        target_shared = shared / rel
+        target_shared.mkdir(parents=True, exist_ok=True)
+        link = ui_dir / rel
+        if link.is_symlink():
+            if link.resolve() == target_shared.resolve():
+                continue
+            link.unlink()
+        elif link.is_dir():
+            for child in link.iterdir():
+                dst = target_shared / child.name
+                if dst.exists():
+                    continue
+                shutil.move(str(child), str(dst))
+            shutil.rmtree(link)
+        elif link.exists():
+            raise RuntimeError(f"{link} existe y no es carpeta")
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(target_shared, target_is_directory=True)
+
+
+def install_extensions(ui_dir: Path, ui_key: str, names: tuple[str, ...],
+                       extra_urls: tuple[str, ...], update: bool) -> list[Result]:
+    jobs: list[tuple[str, str]] = []
+    results: list[Result] = []
+    for n in names:
+        spec = EXTENSIONS[n]
+        if spec.only_for and ui_key not in spec.only_for:
+            results.append(Result(n, True, f"omitida: solo para {', '.join(spec.only_for)}"))
+            continue
+        jobs.append((n, spec.url))
+    jobs += [(repo_name(u), u) for u in extra_urls if u.strip()]
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    for label, url in jobs:
+        dest = ui_dir / "extensions" / repo_name(url)
+        try:
+            if (dest / ".git").is_dir():
+                if update:
+                    run(["git", "-C", str(dest), "pull", "--ff-only"], env=env, check=False, quiet=True)
+                results.append(Result(label, True, "ya instalada"))
+            else:
+                run(["git", "clone", "--depth", "1", url, str(dest)], env=env, quiet=True)
+                results.append(Result(label, True, "clonada"))
+        except CommandError as exc:
+            results.append(Result(label, False, str(exc).splitlines()[0]))
+    return results
+
+
+def check_latent_modifier(ui_dir: Path, ui_key: str) -> Result:
+    if ui_key not in FORGE_FAMILY:
+        return Result("latent_modifier", False, "solo existe en la familia Forge; no aplica a a1111")
+    if (ui_dir / LATENT_MODIFIER_DIR).is_dir():
+        return Result("latent_modifier", True, "integrada en este build")
+    return Result("latent_modifier", False,
+                  f"no existe {LATENT_MODIFIER_DIR} en este build; añade su repo en extra_extension_urls")
+
+
+def install_embeddings(shared: Path, token: str) -> list[Result]:
+    out: list[Result] = []
+    for e in EMBEDDINGS:
+        try:
+            download_entry(Entry("embedding", str(e.civitai_version_id)), shared, token)
+            out.append(Result(e.name, True, e.note))
+        except Exception as exc:  # un embedding caído no bloquea el resto
+            out.append(Result(e.name, False, str(exc).splitlines()[0]))
+    return out
