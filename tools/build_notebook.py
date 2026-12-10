@@ -2,8 +2,8 @@
 import json
 from pathlib import Path
 
-CELL_SETUP = '''#@title 1 · Clonar el lanzador { display-mode: "form" }
-REPO_URL = "https://github.com/JonathanMartinezB/sd-colab-launcher"  #@param {type:"string"}
+C1 = '''#@title 1 · Descargar el lanzador { display-mode: "form" }
+REPO_URL = "https://github.com/YOUR_USER/sd-colab-launcher"  #@param {type:"string"}
 BRANCH = "main"  #@param {type:"string"}
 
 import os, subprocess, sys
@@ -16,108 +16,148 @@ else:
     subprocess.run(["git", "clone", "--depth", "1", "--branch", BRANCH, REPO_URL, LAUNCHER_DIR], check=True)
 if LAUNCHER_DIR not in sys.path:
     sys.path.insert(0, LAUNCHER_DIR)
+
+from sdcolab import Config
+CFG = Config()   # configuración compartida por todas las celdas
 print("Lanzador listo.")
 '''
 
-CELL_CONFIG = '''#@title 2 · Configuración { display-mode: "form" }
-#@markdown ### Interfaz
+C2 = '''#@title 2 · Keys { display-mode: "form" }
+#@markdown Pega aquí tus keys **una sola vez**. Alternativa más segura: Secretos de Colab (🔑) con los nombres `CIVITAI_API_KEY` y `ZROK_TOKEN`.
+#@markdown ⚠️ Lo que escribas queda guardado en el notebook: **borra los campos antes de guardar o compartir una copia**.
+CIVITAI_API_KEY = ""  #@param {type:"string"}
+ZROK_TOKEN = ""  #@param {type:"string"}
+#@markdown Civitai: civitai.com/user/account → *Add API Key* · zrok: el token de `zrok enable`.
+
+from sdcolab import set_keys
+set_keys(civitai=CIVITAI_API_KEY, zrok=ZROK_TOKEN)
+'''
+
+C3 = '''#@title 3 · Instalar WebUI { display-mode: "form" }
 UI = "reforge"  #@param ["a1111", "reforge", "forge", "classic", "neo"]
 REF = ""  #@param {type:"string"}
-#@markdown `REF` = rama, tag o commit. Vacío = lo último de la rama por defecto.
+#@markdown `REF`: rama, tag o commit. Vacío = lo último.
+PYTHON_VERSION = ""  #@param {type:"string"}
+#@markdown Vacío = usa la versión que la propia UI declara probada. Ej.: `3.12`.
+TORCH_COMMAND = ""  #@param {type:"string"}
+#@markdown Vacío = lo decide la UI. Úsalo solo si falla la instalación de torch.
+EXTRA_PIP = ""  #@param {type:"string"}
+#@markdown Paquetes pip extra para el venv, separados por espacio.
 UPDATE_IF_INSTALLED = True  #@param {type:"boolean"}
 
-#@markdown ### Extensiones
+from sdcolab import install_ui
+CFG.ui, CFG.ref, CFG.python = UI, REF.strip(), PYTHON_VERSION.strip()
+CFG.torch_command, CFG.extra_pip, CFG.update = TORCH_COMMAND.strip(), EXTRA_PIP.strip(), UPDATE_IF_INSTALLED
+install_ui(CFG)
+'''
+
+C4 = '''#@title 4 · Extensiones
 REACTOR = True  #@param {type:"boolean"}
+LATENT_MODIFIER = True  #@param {type:"boolean"}
 ADETAILER = True  #@param {type:"boolean"}
 TAGCOMPLETE = True  #@param {type:"boolean"}
 CIVITAI_BROWSER = True  #@param {type:"boolean"}
 ULTIMATE_UPSCALE = True  #@param {type:"boolean"}
+CONTROLNET = True  #@param {type:"boolean"}
 TILED_DIFFUSION = False  #@param {type:"boolean"}
 REGIONAL_PROMPTER = False  #@param {type:"boolean"}
-CONTROLNET = True  #@param {type:"boolean"}
-#@markdown ControlNet solo se instala en `a1111` (Forge/reForge lo traen integrado).
-LATENT_MODIFIER = True  #@param {type:"boolean"}
-#@markdown Latent Modifier: se comprueba que exista integrado (familia Forge).
-EXTRA_EXTENSION_URLS = ""  #@param {type:"string"}
-#@markdown URLs git separadas por coma.
+# ControlNet solo se instala en a1111; Latent Modifier solo en reForge (en Forge viene integrado).
 
-#@markdown ### Modelos
-PREINSTALL_EMBEDDINGS = True  #@param {type:"boolean"}
-DOWNLOADS = """
-# Una por línea:  [tipo::]URL_o_ID_de_version[|nombre.ext]
-# tipos: checkpoint, lora, vae, embedding, controlnet, upscaler
-# Civitai se clasifica solo. Un número suelto = ID de VERSIÓN de Civitai.
-# https://civitai.com/models/XXXX?modelVersionId=YYYY
-# lora::123456
-# vae::https://huggingface.co/usuario/repo/resolve/main/vae.safetensors
+# Extensiones extra: una por línea. Vale la URL sola o "!git clone URL".
+EXTRA_EXTENSIONS = """
+# !git clone https://github.com/usuario/mi-extension
 """
 
-#@markdown ### Acceso
+from sdcolab import install_extensions
+_on = {"reactor": REACTOR, "latent_modifier": LATENT_MODIFIER, "adetailer": ADETAILER,
+       "tagcomplete": TAGCOMPLETE, "civitai_browser": CIVITAI_BROWSER, "ultimate_upscale": ULTIMATE_UPSCALE,
+       "controlnet": CONTROLNET, "tiled_diffusion": TILED_DIFFUSION, "regional_prompter": REGIONAL_PROMPTER}
+CFG.extensions = tuple(k for k, v in _on.items() if v)
+CFG.extra_extensions = EXTRA_EXTENSIONS
+install_extensions(CFG)
+'''
+
+C5 = '''#@title 5 · Modelos (una URL o ID por línea; Civitai: URL de la página o ID de VERSIÓN)
+# Ejemplos:
+#   https://civitai.com/models/12345?modelVersionId=67890
+#   67890
+#   https://huggingface.co/usuario/repo/resolve/main/modelo.safetensors|nombre.safetensors
+CHECKPOINTS = """
+
+"""
+LORAS = """
+
+"""
+VAES = """
+
+"""
+CONTROLNETS = """
+
+"""
+UPSCALERS = """
+
+"""
+
+from sdcolab import download_models
+CFG.checkpoints, CFG.loras, CFG.vaes = CHECKPOINTS, LORAS, VAES
+CFG.controlnets, CFG.upscalers = CONTROLNETS, UPSCALERS
+download_models(CFG)
+'''
+
+C6 = '''#@title 6 · Embeddings
+PREINSTALL_EMBEDDINGS = True  #@param {type:"boolean"}
+#@markdown Incluye EasyNegative, badhandv4, FastNegativeV2 y DeepNegativeV1 (SD 1.5).
+
+# Embeddings extra: una URL o ID de versión de Civitai por línea.
+EXTRA_EMBEDDINGS = """
+
+"""
+
+from sdcolab import install_embeddings
+CFG.preinstall_embeddings, CFG.embeddings = PREINSTALL_EMBEDDINGS, EXTRA_EMBEDDINGS
+install_embeddings(CFG)
+'''
+
+C7 = '''#@title 7 · Lanzar { display-mode: "form" }
 USE_ZROK = True  #@param {type:"boolean"}
 GRADIO_AUTH = ""  #@param {type:"string"}
 #@markdown `GRADIO_AUTH` = `usuario:clave`. Muy recomendado: la URL de zrok es pública.
 PORT = 7860  #@param {type:"integer"}
-
-#@markdown ### Avanzado
 EXTRA_ARGS = ""  #@param {type:"string"}
-TORCH_COMMAND = ""  #@param {type:"string"}
 ZROK_VERSION = ""  #@param {type:"string"}
 
-from sdcolab import Config
-_ext = {"reactor": REACTOR, "adetailer": ADETAILER, "tagcomplete": TAGCOMPLETE,
-        "civitai_browser": CIVITAI_BROWSER, "ultimate_upscale": ULTIMATE_UPSCALE,
-        "tiled_diffusion": TILED_DIFFUSION, "regional_prompter": REGIONAL_PROMPTER,
-        "controlnet": CONTROLNET}
-CFG = Config(
-    ui=UI, ref=REF.strip(), update=UPDATE_IF_INSTALLED,
-    extensions=tuple(k for k, on in _ext.items() if on),
-    latent_modifier=LATENT_MODIFIER,
-    extra_extension_urls=tuple(u.strip() for u in EXTRA_EXTENSION_URLS.split(",") if u.strip()),
-    preinstall_embeddings=PREINSTALL_EMBEDDINGS, downloads=DOWNLOADS,
-    extra_args=EXTRA_ARGS.strip(), gradio_auth=GRADIO_AUTH.strip(), port=int(PORT),
-    torch_command=TORCH_COMMAND.strip(), use_zrok=USE_ZROK, zrok_version=ZROK_VERSION.strip(),
-)
-CFG.validate()
-print(f"OK: {CFG.ui} | extensiones: {', '.join(CFG.extensions) or '-'}")
+from sdcolab import launch
+CFG.use_zrok, CFG.gradio_auth, CFG.port = USE_ZROK, GRADIO_AUTH.strip(), int(PORT)
+CFG.extra_args, CFG.zrok_version = EXTRA_ARGS.strip(), ZROK_VERSION.strip()
+launch(CFG)
 '''
 
-CELL_RUN = '''#@title 3 · Instalar y lanzar (pide las keys si no están guardadas) { display-mode: "form" }
-#@markdown Keys: Secretos de Colab (`CIVITAI_API_KEY`, `ZROK_TOKEN`) o prompt oculto.
-#@markdown Cambiar de UI = volver a la celda 2 y ejecutar esta otra vez.
-from sdcolab import run
-run(CFG)
-'''
-
-CELL_FORGET = '''#@title (Opcional) Borrar las keys guardadas { display-mode: "form" }
-from sdcolab.keys import forget_keys
+C8 = '''#@title (Opcional) Borrar las keys guardadas { display-mode: "form" }
+from sdcolab import forget_keys
 forget_keys()
 '''
 
 
-def md(text):
-    return {"cell_type": "markdown", "metadata": {}, "source": text.splitlines(True)}
+def md(t):
+    return {"cell_type": "markdown", "metadata": {}, "source": t.splitlines(True)}
 
 
-def code(text):
-    return {"cell_type": "code", "metadata": {"cellView": "form"}, "execution_count": None,
-            "outputs": [], "source": text.splitlines(True)}
+def code(t, form=True):
+    return {"cell_type": "code", "metadata": {"cellView": "form"} if form else {},
+            "execution_count": None, "outputs": [], "source": t.splitlines(True)}
 
 
 nb = {
     "cells": [
-        md("# Stable Diffusion · Colab Launcher\n"
-           "Runtime con **GPU** → ejecuta las celdas 1, 2 y 3 en orden.\n"),
-        code(CELL_SETUP), code(CELL_CONFIG), code(CELL_RUN), code(CELL_FORGET),
+        md("# Stable Diffusion · Colab Launcher\nRuntime con **GPU**. Ejecuta en orden: 1 → 2 → 3 → 4/5/6 → 7.\n"
+           "Las celdas 4, 5 y 6 se pueden repetir cuando quieras añadir cosas (mientras la 7 no esté corriendo)."),
+        code(C1), code(C2), code(C3), code(C4, False), code(C5, False), code(C6, False), code(C7), code(C8),
     ],
-    "metadata": {
-        "accelerator": "GPU",
-        "colab": {"gpuType": "T4", "provenance": []},
-        "kernelspec": {"display_name": "Python 3", "name": "python3"},
-        "language_info": {"name": "python"},
-    },
+    "metadata": {"accelerator": "GPU", "colab": {"gpuType": "T4", "provenance": []},
+                 "kernelspec": {"display_name": "Python 3", "name": "python3"},
+                 "language_info": {"name": "python"}},
     "nbformat": 4, "nbformat_minor": 0,
 }
-
 out = Path(__file__).resolve().parents[1] / "notebooks" / "SD_Colab_Launcher.ipynb"
 out.write_text(json.dumps(nb, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 print("escrito", out)

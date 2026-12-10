@@ -11,9 +11,41 @@ from pathlib import Path
 from .config import (EMBEDDINGS, EXTENSIONS, FORGE_FAMILY, LATENT_MODIFIER_DIR,
                      SHARED_SUBDIRS, Config, UISpec)
 from .downloader import Entry, download_entry
-from .util import CommandError, run, say
+from .util import CommandError, brief, run, say
 
 _SHA = re.compile(r"^[0-9a-f]{7,40}$")
+_URL = re.compile(r"https?://[^\s'\"]+")
+_TESTED = re.compile(r"tested with (3\.\d{1,2})")
+
+
+def parse_extension_lines(text: str) -> tuple[list[str], list[str]]:
+    """Acepta 'URL', 'git clone URL' o '!git clone URL'. -> (urls, líneas ignoradas)."""
+    urls: list[str] = []
+    bad: list[str] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = _URL.search(line)
+        (urls if m else bad).append(m.group(0) if m else raw)
+    return urls, bad
+
+
+def uv_env() -> dict[str, str]:
+    """Entorno sin UV_SYSTEM_PYTHON (Colab lo define y haría que uv toque el Python del sistema)."""
+    env = dict(os.environ)
+    env.pop("UV_SYSTEM_PYTHON", None)
+    return env
+
+
+def detect_python(ui_dir: Path) -> str:
+    """Versión que la propia UI dice haber probado (busca 'tested with 3.xx' en launch_utils)."""
+    f = ui_dir / "modules" / "launch_utils.py"
+    try:
+        m = _TESTED.search(f.read_text(encoding="utf-8", errors="replace"))
+    except OSError:
+        return ""
+    return m.group(1) if m else ""
 
 
 @dataclass
@@ -91,18 +123,25 @@ def venv_python(venv: Path) -> Path:
     return venv / "bin" / "python"
 
 
-def make_venv(spec: UISpec, venv: Path, uv: str) -> Path:
+def make_venv(spec: UISpec, venv: Path, uv: str, pyver: str) -> Path:
     py = venv_python(venv)
     if py.exists():
         have = subprocess.run([str(py), "-c", "import sys;print('%d.%d' % sys.version_info[:2])"],
                               capture_output=True, text=True).stdout.strip()
-        if have == spec.python:
+        if have == pyver:
             return py
         shutil.rmtree(venv)
-    run([uv, "venv", str(venv), "--python", spec.python, "--seed"])
-    if spec.setuptools_pin:
-        run([uv, "pip", "install", "--python", str(py), f"setuptools=={spec.setuptools_pin}"], quiet=True)
+    env = uv_env()
+    run([uv, "venv", str(venv), "--python", pyver, "--seed"], env=env)
+    if spec.setuptools_pin and pyver == "3.10":
+        run([uv, "pip", "install", "--python", str(py), f"setuptools=={spec.setuptools_pin}"], env=env, quiet=True)
     return py
+
+
+def install_pip(uv: str, py: Path, packages: str) -> None:
+    pkgs = packages.split()
+    if pkgs:
+        run([uv, "pip", "install", "--python", str(py), *pkgs], env=uv_env())
 
 
 def link_shared(ui_dir: Path, shared: Path) -> None:
@@ -150,25 +189,26 @@ def install_extensions(ui_dir: Path, ui_key: str, names: tuple[str, ...],
                 run(["git", "clone", "--depth", "1", url, str(dest)], env=env, quiet=True)
                 results.append(Result(label, True, "clonada"))
         except CommandError as exc:
-            results.append(Result(label, False, str(exc).splitlines()[0]))
+            results.append(Result(label, False, brief(exc)))
     return results
 
 
-def check_latent_modifier(ui_dir: Path, ui_key: str) -> Result:
+def check_builtin_latent(ui_dir: Path, ui_key: str) -> Result:
+    if ui_key == "reforge":
+        return Result("latent_modifier", True, "se instala como extensión aparte (ver lista de extensiones)")
     if ui_key not in FORGE_FAMILY:
         return Result("latent_modifier", False, "solo existe en la familia Forge; no aplica a a1111")
     if (ui_dir / LATENT_MODIFIER_DIR).is_dir():
         return Result("latent_modifier", True, "integrada en este build")
-    return Result("latent_modifier", False,
-                  f"no existe {LATENT_MODIFIER_DIR} en este build; añade su repo en extra_extension_urls")
+    return Result("latent_modifier", False, "no está integrada en este build; añade su repo en extensiones extra")
 
 
-def install_embeddings(shared: Path, token: str) -> list[Result]:
+def install_embeddings(shared: Path, token: str, preinstall: bool = True) -> list[Result]:
     out: list[Result] = []
-    for e in EMBEDDINGS:
+    for e in (EMBEDDINGS if preinstall else ()):
         try:
             download_entry(Entry("embedding", str(e.civitai_version_id)), shared, token)
             out.append(Result(e.name, True, e.note))
         except Exception as exc:  # un embedding caído no bloquea el resto
-            out.append(Result(e.name, False, str(exc).splitlines()[0]))
+            out.append(Result(e.name, False, brief(exc)))
     return out

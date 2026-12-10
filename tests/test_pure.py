@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sdcolab import installer as ins
 from sdcolab.config import UIS, Config
 from sdcolab.downloader import classify, parse_civitai, parse_entries, with_token
+from sdcolab.util import CommandError, brief
 from sdcolab.tunnel import extract_zrok_url, pick_asset
 
 
@@ -55,6 +56,32 @@ class Pure(unittest.TestCase):
         self.assertEqual(ins.repo_name("https://github.com/a/b.git"), "b")
         with self.assertRaises(ValueError):
             Config(ui="nope").validate()
+
+    def test_extension_lines(self):
+        urls, bad = ins.parse_extension_lines(
+            "# c\n!git clone https://codeberg.org/a/b\ngit clone https://github.com/x/y.git\nhttps://h.co/z\nbasura\n")
+        self.assertEqual(urls, ["https://codeberg.org/a/b", "https://github.com/x/y.git", "https://h.co/z"])
+        self.assertEqual(bad, ["basura"])
+
+    def test_detect_python_and_default_kind(self):
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / "modules"; f.mkdir()
+            (f / "launch_utils.py").write_text("This program is tested with 3.12 Python and supports 3.11 to 3.14")
+            self.assertEqual(ins.detect_python(Path(t)), "3.12")
+            self.assertEqual(ins.detect_python(Path(t) / "nada"), "")
+        self.assertEqual(parse_entries("123", "lora")[0].kind, "lora")
+        self.assertEqual(parse_entries("vae::123", "lora")[0].kind, "vae")
+
+    def test_brief(self):
+        e = CommandError(["git", "clone", "u"], 128, "x\nfatal: repository not found\n")
+        self.assertIn("fatal: repository not found", brief(e))
+        self.assertIn("rc=128", brief(e))
+
+    def test_reforge_defaults(self):
+        self.assertEqual(UIS["reforge"].python, "3.12")
+        from sdcolab.config import EXTENSIONS
+        self.assertIn("codeberg.org", EXTENSIONS["reactor"].url)
+        self.assertEqual(EXTENSIONS["latent_modifier"].only_for, ("reforge",))
 
     def test_link_shared(self):
         with tempfile.TemporaryDirectory() as t:

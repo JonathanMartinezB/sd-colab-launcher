@@ -11,7 +11,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from .util import CommandError, mask, register_secret, run, say
+from .util import mask, register_secret, run, say
 
 _URL = re.compile(r"https://[A-Za-z0-9.-]*zrok[A-Za-z0-9.-]*[^\s\"']*")
 
@@ -99,5 +99,5 @@ def share(zrok: Path, port: int, timeout: float = 90.0) -> tuple[subprocess.Pope
     if not found:
         tail = mask("".join(lines[-15:]))
         proc.terminate()
-        raise CommandError(f"zrok no devolvió URL pública.\n{tail}")
+        raise RuntimeError(f"zrok no devolvió URL pública.\n{tail}")
     return proc, found[0]

@@ -1,0 +1,3 @@
+# Dependencias del LANZADOR (el resto es librería estándar de Python).
+# Cada WebUI instala sus propias dependencias en su venv al primer arranque.
+uv>=0.4

@@ -3,49 +3,59 @@
 Lanzador de Stable Diffusion WebUI para Google Colab (inspirado en [gutris1/segsmaker](https://github.com/gutris1/segsmaker)).
 Elige la UI, instala extensiones y embeddings, descarga modelos de Civitai con tu API key y expone la UI por **zrok**.
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/JonathanMartinezB/sd-colab-launcher/blob/main/notebooks/SD_Colab_Launcher.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/YOUR_USER/sd-colab-launcher/blob/main/notebooks/SD_Colab_Launcher.ipynb)
 
-> Sustituye `YOUR_USER` (badge y `REPO_URL` de la celda 1) por tu usuario de GitHub.
+> Cambia `YOUR_USER` (badge y `REPO_URL` de la celda 1). El repo debe ser **público** y el contenido debe quedar en la raíz (`notebooks/`, `sdcolab/`...).
 
-## Uso
-1. Sube este repo a GitHub (rama `main`).
-2. Abre `notebooks/SD_Colab_Launcher.ipynb` en Colab con runtime **GPU**.
-3. Ejecuta las celdas 1 → 2 → 3. Las keys se piden con prompt oculto, o se leen de **Secretos de Colab**
-   (`CIVITAI_API_KEY`, `ZROK_TOKEN`). Se guardan en `/content/.sdcolab_keys.json` (0600) mientras dure el runtime.
-4. Para cambiar de UI: celda 2 → otra opción → celda 3. Cada UI tiene su carpeta y su venv; **modelos, LoRAs, VAEs, embeddings, ControlNet y upscalers son compartidos** (symlinks a `/content/sd/shared`).
+## Celdas del notebook
+| # | celda | qué hace |
+|---|---|---|
+| 1 | Descargar el lanzador | clona este repo en Colab |
+| 2 | Keys | campos para la key de Civitai y el token de zrok (o Secretos de Colab) |
+| 3 | Instalar WebUI | UI, rama/tag/commit, Python, torch opcional, pip extra |
+| 4 | Extensiones | casillas + lista libre (`URL` o `!git clone URL`) |
+| 5 | Modelos | listas separadas: checkpoints, LoRAs, VAEs, ControlNet, upscalers |
+| 6 | Embeddings | 4 incluidos + lista libre |
+| 7 | Lanzar | zrok, usuario:clave, puerto, argumentos extra |
 
-Keys: Civitai → https://civitai.com/user/account · zrok → `zrok invite` / panel de zrok.io, luego el token de `zrok enable`.
+Las celdas 4–6 se pueden repetir para añadir cosas. Cambiar de UI: celda 3 con otra opción y vuelve a 4–7.
+Modelos, LoRAs, VAEs, embeddings, ControlNet y upscalers son **compartidos** entre UIs (symlinks a `/content/sd/shared`).
+
+Listas de modelos: una entrada por línea: URL de página de Civitai, ID de **versión** de Civitai, o URL directa (`url|nombre.ext` para fijar el nombre).
 
 ## UIs
 | clave | repo | rama | python |
 |---|---|---|---|
 | `a1111` | AUTOMATIC1111/stable-diffusion-webui | por defecto | 3.10 |
-| `reforge` | Panchovix/stable-diffusion-webui-reForge | `main` | 3.10 (*) |
+| `reforge` | Panchovix/stable-diffusion-webui-reForge | `main` | 3.12 |
 | `forge` | lllyasviel/stable-diffusion-webui-forge | por defecto | 3.10 (*) |
 | `classic` | Haoming02/sd-webui-forge-classic | `classic` | 3.11 (*) |
 | `neo` | Haoming02/sd-webui-forge-classic | `neo` | 3.13 |
 
-"Lo último": `REF` vacío = punta de la rama; también acepta tag o commit. (*) = suposición, ver abajo.
+El Python se **autodetecta** leyendo el "tested with 3.xx" del `modules/launch_utils.py` de la UI clonada; si no lo encuentra, usa la tabla; y puedes forzarlo en la celda 3. (*) = valor de tabla sin verificar.
 
-## Incluido
-- Extensiones por defecto: ReActor, ADetailer, TagComplete, Civitai Browser+, Ultimate SD Upscale, ControlNet (solo a1111). Opcionales: Tiled Diffusion, Regional Prompter, y URLs extra.
-- Latent Modifier: en la familia Forge está como `extensions-builtin/sd_forge_latent_modifier`; el lanzador **comprueba** que exista tras clonar y te lo dice.
-- Embeddings (SD 1.5): EasyNegative, badhandv4, FastNegativeV2, DeepNegativeV1.
-- Descargas: `[tipo::]URL_o_ID[|nombre.ext]`. Civitai se clasifica solo por su tipo (checkpoint/LoRA/VAE/embedding...).
+## Extensiones
+ReActor (**Codeberg**: el repo salió de GitHub), Latent Modifier (reForge: repo `Panchovix/sd_forge_latent_modifier`; en Forge viene integrado), ADetailer, TagComplete, Civitai Browser+, Ultimate SD Upscale, ControlNet (solo a1111), Tiled Diffusion y Regional Prompter (opcionales).
 
-## Estado real (honesto)
-Verificado aquí: sintaxis de todos los módulos y del notebook, y 7 tests de lógica pura (`python -m unittest discover -s tests`).
-**No ejecutado en Colab.** Nada de la instalación real (torch, extensiones, zrok) está probado.
+## Archivos de requisitos
+`requirements.txt` = dependencias del lanzador (solo `uv`; el resto es librería estándar). Cada UI instala las suyas en su venv. Para paquetes extra usa el campo *EXTRA_PIP* (celda 3).
+
+## Estado real
+Verificado aquí: sintaxis, 11 tests de lógica pura (`python -m unittest discover -s tests`) y la cadena de descarga + mensajes de error contra un servidor local.
+**No ejecutado en Colab de principio a fin.** Corregido a partir de un log real de ejecución:
+- reForge `main` exige Python 3.11–3.14 (probado en 3.12); con 3.10 fallaba al instalar torch. Ahora usa 3.12.
+- ReActor ya no está en GitHub → URL de Codeberg.
+- Latent Modifier ya no es built-in en reForge → se clona aparte.
+- Los errores de descarga/clonado ahora muestran la causa real (antes solo el comando).
+- Descargas de Civitai: aria2 con token y, si falla, curl con cabecera `Authorization`, más sondeo HTTP (401/403/404...).
 
 ## Suposiciones / desconocido
-- Python por UI: documentado solo para `neo` (3.13). `a1111` 3.10 es lo habitual; `reforge`, `forge` y `classic` son suposición.
-- `setuptools==69.5.1` en los venv 3.10: workaround conocido para `pkg_resources`; no verificado.
-- Flags de `classic` y `neo` más allá de `--uv`/`--api` no verificados (por eso no llevan `--no-download-sd-model`).
-- `neo` instala su propio torch (su README cita cu130). Si el driver de Colab no lo soporta → campo `TORCH_COMMAND`.
-- Latent Modifier en reForge `main`: no confirmado; si falta, el lanzador avisa y puedes poner su repo en `EXTRA_EXTENSION_URLS`.
-- zrok: se baja la última release de GitHub (asset `linux`+`amd64`.tar.gz); comandos `enable --headless` / `share public --headless`. Si la API de GitHub falla, fija `ZROK_VERSION`.
-- ReActor: el modelo `inswapper_128.onnx` no se descarga aquí (URL no verificada). Si ReActor lo pide, añádelo con `DOWNLOADS`.
-- Embeddings: IDs de EasyNegative/badhandv4/FastNegativeV2 verificados contra metadatos de Civitai; DeepNegativeV1 (5637) tiene una sola fuente.
+- Que torch resuelva en 3.12 para reForge: es la hipótesis más probable del fallo `torch==2.15.0` (esa versión no aparecía para Python 3.10), pero no está comprobado. Si falla, usa `TORCH_COMMAND`.
+- Compatibilidad del driver de Colab con el índice CUDA que elija cada UI.
+- Python y flags de `forge`/`classic`/`neo` más allá de lo documentado.
+- Causa exacta del fallo previo de Civitai (aria2 rc=22): el log no la mostraba; la versión nueva la imprime.
+- ReActor: el modelo `inswapper_128.onnx` no se descarga aquí (URL no verificada).
+- Embeddings: IDs de EasyNegative/badhandv4/FastNegativeV2 verificados con metadatos de Civitai; DeepNegativeV1 (5637) con una sola fuente.
 
 ## Seguridad
-La URL de zrok es pública: usa `GRADIO_AUTH`. Los secretos se enmascaran en logs; no se imprimen.
+La URL de zrok es pública: usa `usuario:clave`. Las keys escritas en la celda 2 quedan en el notebook: bórralas antes de guardar/compartir una copia. Los secretos se enmascaran en logs.

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import CIVITAI_TYPES, SHARED_SUBDIRS
-from .util import register_secret, run, say
+from .util import CommandError, brief, register_secret, run, say
 
 KINDS = tuple(SHARED_SUBDIRS)
 _UA = "sd-colab-launcher"
@@ -30,7 +30,7 @@ class Entry:
     filename: str | None = None
 
 
-def parse_entries(text: str) -> list[Entry]:
+def parse_entries(text: str, default_kind: str | None = None) -> list[Entry]:
     """Una entrada por línea: [tipo::]referencia[|nombre.ext]. '#' comenta.
 
     referencia = URL de Civitai (página o api/download), número (ID de VERSIÓN de Civitai)
@@ -41,7 +41,7 @@ def parse_entries(text: str) -> list[Entry]:
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        kind: str | None = None
+        kind: str | None = default_kind
         if "::" in line:
             head, rest = line.split("::", 1)
             if head.strip().lower() in KINDS:
@@ -129,23 +129,61 @@ def _basename(url: str) -> str:
     return Path(urllib.parse.unquote(urllib.parse.urlsplit(url).path)).name
 
 
+def _is_civitai_url(url: str) -> bool:
+    return urllib.parse.urlsplit(url).hostname in ("civitai.com", "www.civitai.com")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):  # noqa: D401
+        return None
+
+
+def probe(url: str, token: str) -> str:
+    """Estado HTTP de la primera respuesta (sin seguir redirecciones), para diagnosticar."""
+    headers = {"User-Agent": _UA}
+    if token and _is_civitai_url(url):
+        headers["Authorization"] = f"Bearer {token}"
+    opener = urllib.request.build_opener(_NoRedirect)
+    try:
+        with opener.open(urllib.request.Request(url, headers=headers), timeout=30) as r:
+            code = r.status
+    except urllib.error.HTTPError as e:
+        code = e.code
+    except (urllib.error.URLError, TimeoutError) as e:
+        return f"sin respuesta ({e})"
+    hints = {200: "ok", 301: "redirige (normal)", 302: "redirige (normal: key válida)", 307: "redirige (normal: key válida)",
+             400: "petición rechazada", 401: "key ausente/inválida", 403: "requiere login, early access o contenido restringido",
+             404: "no existe esa versión/archivo"}
+    return f"HTTP {code} ({hints.get(code, 'inesperado')})"
+
+
 def fetch(url: str, dest_dir: Path, filename: str, token: str = "") -> Path:
     dest_dir.mkdir(parents=True, exist_ok=True)
     target = dest_dir / filename
-    if target.is_file() and target.stat().st_size > 0 and not Path(f"{target}.aria2").exists():
+    control = Path(f"{target}.aria2")
+    if target.is_file() and target.stat().st_size > 0 and not control.exists():
         say(f"= ya existe: {target.name}")
         return target
-    full = with_token(url, token)
+    attempts: list[tuple[str, list[str]]] = []
     if shutil.which("aria2c"):
-        run(["aria2c", "-c", "-x16", "-s16", "-k1M", "--console-log-level=error",
-             "--summary-interval=0", "--auto-file-renaming=false", "--allow-overwrite=true",
-             "-d", str(dest_dir), "-o", filename, full], quiet=True)
-    else:
-        run(["curl", "-fL", "--retry", "3", "-C", "-", "-o", str(target), full], quiet=True)
-    if not target.is_file() or target.stat().st_size == 0:
-        raise DownloadError(f"Descarga vacía o ausente: {filename}")
-    say(f"+ {target.name} ({target.stat().st_size / 1e6:.1f} MB) -> {dest_dir}")
-    return target
+        attempts.append(("aria2", ["aria2c", "-c", "-x16", "-s16", "-k1M", "--console-log-level=error",
+                                   "--summary-interval=0", "--auto-file-renaming=false", "--allow-overwrite=true",
+                                   "-d", str(dest_dir), "-o", filename, with_token(url, token)]))
+    auth = ["-H", f"Authorization: Bearer {token}"] if token and _is_civitai_url(url) else []
+    attempts.append(("curl", ["curl", "-fSL", "--retry", "3", *auth, "-o", str(target), url]))
+    errors: list[str] = []
+    for name, cmd in attempts:
+        try:
+            run(cmd, quiet=True)
+            if target.is_file() and target.stat().st_size > 0:
+                say(f"+ {target.name} ({target.stat().st_size / 1e6:.1f} MB) -> {dest_dir}")
+                return target
+            errors.append(f"{name}: descarga vacía")
+        except CommandError as exc:
+            errors.append(f"{name}: {brief(exc)}")
+        target.unlink(missing_ok=True)  # no reanudar basura entre intentos
+        control.unlink(missing_ok=True)
+    raise DownloadError(f"{filename} -> " + " | ".join(errors) + f" | sondeo: {probe(url, token)}")
 
 
 def download_entry(entry: Entry, shared: Path, token: str) -> Path:
@@ -154,6 +192,8 @@ def download_entry(entry: Entry, shared: Path, token: str) -> Path:
         v, m = parse_civitai(entry.ref)
         res = resolve_civitai(v, m, token)
         kind = entry.kind or res.kind
+        if entry.kind and res.kind and entry.kind != res.kind:
+            say(f"! Civitai dice que {res.filename} es '{res.kind}' pero está en la lista '{entry.kind}'; respeto tu lista.")
         if kind is None:
             raise DownloadError(f"No sé dónde va {res.filename}; usa el prefijo tipo::  ({', '.join(KINDS)})")
         return fetch(res.url, shared / SHARED_SUBDIRS[kind], entry.filename or res.filename, token)

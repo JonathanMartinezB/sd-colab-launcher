@@ -24,7 +24,17 @@ def say(msg: str = "") -> None:
 
 
 class CommandError(RuntimeError):
-    pass
+    def __init__(self, cmd: Sequence[str], rc: int, tail: str):
+        self.cmd, self.rc, self.tail = list(cmd), rc, tail
+        super().__init__(mask(f"Falló (rc={rc}): {' '.join(cmd)}\n{tail}"))
+
+
+def brief(exc: BaseException) -> str:
+    """Una línea útil: rc + última línea no vacía de la salida (no solo el comando)."""
+    if isinstance(exc, CommandError):
+        lines = [ln.strip() for ln in exc.tail.splitlines() if ln.strip()]
+        return mask(f"rc={exc.rc} · {lines[-1] if lines else 'sin salida'}")
+    return mask(str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__)
 
 
 def run(cmd: Sequence[str], *, cwd: str | Path | None = None,
@@ -43,5 +53,5 @@ def run(cmd: Sequence[str], *, cwd: str | Path | None = None,
             print(mask(line), end="", flush=True)
     rc = proc.wait()
     if check and rc != 0:
-        raise CommandError(mask(f"Falló (rc={rc}): {' '.join(cmd)}\n{''.join(tail)}"))
+        raise CommandError(cmd, rc, "".join(tail))
     return rc

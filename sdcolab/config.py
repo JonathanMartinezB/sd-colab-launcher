@@ -34,9 +34,8 @@ UIS: dict[str, UISpec] = {
     "reforge": UISpec(
         "reforge", "reForge (Panchovix)",
         "https://github.com/Panchovix/stable-diffusion-webui-reForge", "main",
-        "3.10",  # ASSUMED
+        "3.12",  # el propio reForge main avisa: "tested with 3.12, supports 3.11 to 3.14"
         ("--enable-insecure-extension-access", "--no-download-sd-model", "--api"),
-        setuptools_pin="69.5.1",  # ASSUMED
     ),
     "forge": UISpec(
         "forge", "Forge (lllyasviel)",
@@ -92,8 +91,11 @@ class ExtSpec:
 
 
 EXTENSIONS: dict[str, ExtSpec] = {e.key: e for e in (
-    ExtSpec("reactor", "https://github.com/Gourieff/sd-webui-reactor",
+    ExtSpec("reactor", "https://codeberg.org/Gourieff/sd-webui-reactor",  # movido de GitHub a Codeberg
+            
             note="Modelo inswapper: no se descarga aquí (ver README, sección 'Desconocido')."),
+    ExtSpec("latent_modifier", "https://github.com/Panchovix/sd_forge_latent_modifier",
+            only_for=("reforge",), note="reForge lo movió de built-in a repo aparte; en Forge viene integrado."),
     ExtSpec("adetailer", "https://github.com/Bing-su/adetailer"),
     ExtSpec("tagcomplete", "https://github.com/DominikDoom/a1111-sd-webui-tagcomplete"),
     ExtSpec("civitai_browser", "https://github.com/BlafKing/sd-civitai-browser-plus"),
@@ -104,12 +106,12 @@ EXTENSIONS: dict[str, ExtSpec] = {e.key: e for e in (
             note="Forge/reForge traen ControlNet integrado (ASSUMED para classic/neo)."),
 )}
 
-DEFAULT_EXTENSIONS = ("reactor", "adetailer", "tagcomplete", "civitai_browser",
+DEFAULT_EXTENSIONS = ("reactor", "latent_modifier", "adetailer", "tagcomplete", "civitai_browser",
                       "ultimate_upscale", "controlnet")
 
 # "Latent Modifier": integrado en la familia Forge como extensions-builtin/sd_forge_latent_modifier
 # (visto en espejos de Forge; NO verificado en reForge main -> se comprueba tras clonar).
-LATENT_MODIFIER_DIR = "extensions-builtin/sd_forge_latent_modifier"
+LATENT_MODIFIER_DIR = "extensions-builtin/sd_forge_latent_modifier"  # solo Forge original
 
 
 @dataclass(frozen=True)
@@ -133,18 +135,24 @@ class Config:
     ui: str = "reforge"
     ref: str = ""                       # rama/tag/commit; "" = último de la rama por defecto
     update: bool = True                 # git pull si ya estaba clonado
+    python: str = ""                    # "" = autodetecta lo que pide la UI; si no, el de UISpec
+    torch_command: str = ""             # vacío = lo que decida el launch.py de la UI
+    extra_pip: str = ""                 # paquetes pip extra para el venv, separados por espacio
     extensions: tuple[str, ...] = DEFAULT_EXTENSIONS
-    latent_modifier: bool = True
-    extra_extension_urls: tuple[str, ...] = ()
+    extra_extensions: str = ""          # texto: una URL por línea (admite "!git clone URL")
     preinstall_embeddings: bool = True
-    downloads: str = ""                 # ver downloader.parse_entries
+    embeddings: str = ""                # URLs/IDs extra, una por línea
+    checkpoints: str = ""
+    loras: str = ""
+    vaes: str = ""
+    controlnets: str = ""
+    upscalers: str = ""
     extra_args: str = ""
     gradio_auth: str = ""               # "usuario:clave" (recomendado con URL pública)
     port: int = 7860
-    torch_command: str = ""             # vacío = lo que decida el launch.py de la UI
     use_zrok: bool = True
-    workdir: str = "/content/sd"
     zrok_version: str = ""              # vacío = última release de GitHub
+    workdir: str = "/content/sd"
 
     def validate(self) -> None:
         if self.ui not in UIS:
