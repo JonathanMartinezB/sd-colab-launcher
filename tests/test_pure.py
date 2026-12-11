@@ -12,6 +12,11 @@ from sdcolab.util import CommandError, brief
 from sdcolab.tunnel import extract_zrok_url, pick_asset
 
 
+def _w(path, data):
+    path.write_bytes(data)
+    return path
+
+
 class Pure(unittest.TestCase):
     def test_parse_civitai(self):
         self.assertEqual(parse_civitai("9208"), (9208, None))
@@ -81,7 +86,7 @@ class Pure(unittest.TestCase):
         self.assertEqual(UIS["reforge"].python, "3.12")
         from sdcolab.config import EXTENSIONS
         self.assertIn("codeberg.org", EXTENSIONS["reactor"].url)
-        self.assertEqual(EXTENSIONS["latent_modifier"].only_for, ("reforge",))
+        self.assertNotIn("latent_modifier", EXTENSIONS)
 
     def test_ui_env(self):
         import os
@@ -110,6 +115,85 @@ class Pure(unittest.TestCase):
         self.assertEqual(line.count("--enable-insecure-extension-access"), 1)
         self.assertIn("--theme dark", line)
         self.assertEqual(EXTENSIONS["regional_prompter"].only_for, ("a1111",))
+
+    def test_validate_download_and_ext(self):
+        from sdcolab.downloader import validate_download, with_extension
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            html = t / "m.safetensors"; html.write_bytes(b"<!DOCTYPE html><html>login</html>" * 50)
+            self.assertIn("HTML", validate_download(html))
+            hdr = b'{"a":1}'
+            good = t / "g.safetensors"; good.write_bytes(len(hdr).to_bytes(8, "little") + hdr + b"x" * 100)
+            self.assertIsNone(validate_download(good))
+            self.assertIn("incompleto", validate_download(good, expected_kb=10_000))
+            trunc = t / "t.safetensors"; trunc.write_bytes((10**6).to_bytes(8, "little") + b"{" + b"x" * 20)
+            self.assertIn("inválida", validate_download(trunc))
+            pt = t / "e.pt"; pt.write_bytes(b"PK\x03\x04" + b"0" * 100)
+            self.assertIsNone(validate_download(pt))
+            self.assertIn("no parece", validate_download(_w(t / "x.ckpt", b"hola mundo")))
+            self.assertIn("vacío", validate_download(_w(t / "z.pt", b"")))
+        self.assertEqual(with_extension("model", "SafeTensor", "checkpoint"), "model.safetensors")
+        self.assertEqual(with_extension("emb", "PickleTensor", "embedding"), "emb.pt")
+        self.assertEqual(with_extension("a.safetensors", "PickleTensor", None), "a.safetensors")
+
+    def test_check_builtin_latent(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            r = ins.check_builtin_latent(t, "reforge")
+            self.assertFalse(r.ok)
+            self.assertIn("Classic UNet Tweaks", r.detail)
+            d = t / "extensions-builtin" / "forge_unet_tweaks"; d.mkdir(parents=True)
+            self.assertTrue(ins.check_builtin_latent(t, "reforge").ok)
+            self.assertFalse(ins.check_builtin_latent(t, "a1111").ok)
+
+    def test_reactor_state_without_deps(self):
+        st = ins._reactor_state(Path(sys.executable))
+        self.assertFalse(ins._reactor_ok(st))
+        self.assertTrue(ins._reactor_ok({"onnx": "1.16.1", "insightface": "0.7.3", "onnx_import": True}))
+        self.assertFalse(ins._reactor_ok({"onnx": "1.23.2", "insightface": "2.1", "onnx_import": False}))
+
+    def test_civitai_mirrors(self):
+        from sdcolab.downloader import CIVITAI_HOSTS, is_civitai
+        for u in ("https://civitai.red/api/download/models/777", "https://civitai.green/models/5?modelVersionId=9",
+                  "https://www.civitai.com/models/1", "civitai.red/models/3"):
+            self.assertTrue(is_civitai(u), u)
+        self.assertFalse(is_civitai("https://huggingface.co/a/b.safetensors"))
+        self.assertEqual(parse_civitai("https://civitai.red/api/download/models/777?type=Model"), (777, None))
+        self.assertEqual(parse_civitai("https://civitai.red/models/123456/x?modelVersionId=789012"), (789012, 123456))
+        self.assertIn("&token=K", with_token("https://civitai.red/api/download/models/1?type=Model", "K"))
+        self.assertEqual(with_token("https://evil.example/civitai.red/x", "K"), "https://evil.example/civitai.red/x")
+        self.assertIn("civitai.red", CIVITAI_HOSTS)
+
+    def test_filename_guessing(self):
+        from sdcolab.downloader import filename_from_disposition, filename_from_location
+        self.assertEqual(filename_from_disposition('attachment; filename="modelo_v1.safetensors"'), "modelo_v1.safetensors")
+        self.assertEqual(filename_from_disposition("attachment; filename*=UTF-8''mi%20lora.safetensors"), "mi lora.safetensors")
+        loc = ("https://x.r2.cloudflarestorage.com/12345?response-content-disposition="
+               "attachment%3B%20filename%3D%22dreamshaper.safetensors%22&X-Amz-Signature=abc")
+        self.assertEqual(filename_from_location(loc), "dreamshaper.safetensors")
+        self.assertIsNone(filename_from_location("https://h.co/12345"))
+
+    def test_sniff_and_repair(self):
+        from sdcolab.downloader import repair_names, sniff_extension
+        hdr = b'{"a":1}'
+        st = len(hdr).to_bytes(8, "little") + hdr + b"x" * 50
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            ck = t / "models/Stable-diffusion"; ck.mkdir(parents=True)
+            em = t / "embeddings"; em.mkdir()
+            _w(ck / "12345", st)                       # safetensors sin extensión
+            _w(em / "999", b"PK\x03\x04" + b"0" * 40)  # embedding zip
+            _w(ck / "666", b"<html>login</html>")      # basura
+            _w(ck / "ok.safetensors", st)              # no se toca
+            msgs = repair_names(t, online=False)
+            self.assertTrue((ck / "12345.safetensors").is_file())
+            self.assertTrue((em / "999.pt").is_file())
+            self.assertTrue((ck / "666").is_file())
+            self.assertTrue((ck / "ok.safetensors").is_file())
+            self.assertEqual(len(msgs), 3)
+            self.assertTrue(any("666" in m and "✘" in m for m in msgs))
+            self.assertEqual(sniff_extension(ck / "ok.safetensors"), ".safetensors")
+            self.assertEqual(sniff_extension(em / "999.pt", "checkpoint"), ".ckpt")
 
     def test_link_shared(self):
         with tempfile.TemporaryDirectory() as t:

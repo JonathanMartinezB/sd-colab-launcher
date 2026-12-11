@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -14,11 +15,11 @@ from pathlib import Path
 from . import installer as ins
 from . import tunnel
 from .config import EMBEDDINGS, UIS, Config
-from .downloader import Entry, download_entry, parse_entries
+from .downloader import Entry, download_entry, parse_entries, repair_names
 from .keys import get_key
 from .util import brief, mask, register_secret, say
 
-_PRE: dict = {"thread": None, "status": "idle", "detail": ""}
+_PRE: dict = {"thread": None, "status": "idle", "detail": "", "notes": []}
 
 
 def paths(cfg: Config) -> tuple[Path, Path, Path]:
@@ -29,7 +30,7 @@ def paths(cfg: Config) -> tuple[Path, Path, Path]:
 def _report(title: str, results: list[ins.Result]) -> None:
     say(f"\n== {title} ==")
     for r in results:
-        say(f"  [{'OK' if r.ok else '!!'}] {r.label}: {r.detail}")
+        say(f"  {'✔' if r.ok else '✘'} {r.label}: {r.detail}")
 
 
 def _require_ui(cfg: Config) -> tuple[Path, Path, Path]:
@@ -43,12 +44,21 @@ def _civitai_key() -> str:
     return get_key("CIVITAI_API_KEY", "Civitai API key", required=False, ask=False)
 
 
+def _repair(shared: Path, token: str) -> None:
+    fixes = repair_names(shared, token)
+    if fixes:
+        say("\n== Archivos reparados (sin extensión) ==")
+        for m in fixes:
+            say(f"  {m}")
+
+
 def _download_many(items: list[tuple[str, Entry]], shared: Path, token: str) -> list[ins.Result]:
     """Descargas en paralelo (3 a la vez); conserva el orden del informe."""
     def one(item: tuple[str, Entry]) -> ins.Result:
         label, e = item
         try:
-            return ins.Result(label, True, download_entry(e, shared, token).name)
+            p = download_entry(e, shared, token)
+            return ins.Result(label, True, f"{p.name} ({p.stat().st_size / 1e6:,.1f} MB)")
         except Exception as exc:
             return ins.Result(label, False, brief(exc))
     with ThreadPoolExecutor(max_workers=3) as ex:
@@ -80,21 +90,34 @@ def prewarm_status() -> str:
             "failed": f"Dependencias: FALLÓ -> {det}"}[st]
 
 
-def _prewarm_worker(cfg: Config, ui_dir: Path, venv: Path) -> None:
+_LOG_PROBLEMS = re.compile(r"^(?:Error|ERROR):|Failed to build|Error running install\.py", re.M)
+
+
+def _prewarm_worker(cfg: Config, ui_dir: Path, venv: Path, phase: str, prev: threading.Thread | None) -> None:
+    """phase 'base': torch + requirements (sin extensiones). 'full': además instaladores de extensiones."""
+    if prev is not None:
+        prev.join()  # nunca dos pip a la vez sobre el mismo venv
     spec = UIS[cfg.ui]
-    log = Path(cfg.workdir) / "logs" / "prewarm.log"
+    py = ins.venv_python(venv)
+    log = Path(cfg.workdir) / "logs" / f"prewarm-{phase}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
-    env = ins.ui_env()
-    env.update({"COMMANDLINE_ARGS": ins.build_commandline(spec, cfg) + " --exit --disable-all-extensions",
-                "VIRTUAL_ENV": str(venv), "PATH": f"{venv / 'bin'}{os.pathsep}{os.environ['PATH']}",
-                "PYTHONUNBUFFERED": "1", "GIT_TERMINAL_PROMPT": "0"})
-    if cfg.torch_command:
-        env["TORCH_COMMAND"] = cfg.torch_command
+    _PRE.update(status="running", detail=f"fase {phase}: arrancando")
     tail: deque[str] = deque(maxlen=40)
     try:
-        proc = subprocess.Popen([str(ins.venv_python(venv)), "launch.py"], cwd=ui_dir, env=env,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                bufsize=1, errors="replace")
+        if phase == "full":
+            uv = shutil.which("uv")
+            dep = ins.ensure_reactor_deps(uv, py, ui_dir) if uv else None
+            if dep:
+                _PRE["notes"].append(f"{'✔' if dep.ok else '✘'} {dep.label}: {dep.detail}")
+        flags = " --exit --disable-all-extensions" if phase == "base" else " --exit"
+        env = ins.ui_env()
+        env.update({"COMMANDLINE_ARGS": ins.build_commandline(spec, cfg) + flags,
+                    "VIRTUAL_ENV": str(venv), "PATH": f"{venv / 'bin'}{os.pathsep}{os.environ['PATH']}",
+                    "PYTHONUNBUFFERED": "1", "GIT_TERMINAL_PROMPT": "0"})
+        if cfg.torch_command:
+            env["TORCH_COMMAND"] = cfg.torch_command
+        proc = subprocess.Popen([str(py), "launch.py"], cwd=ui_dir, env=env, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, bufsize=1, errors="replace")
         watchdog = threading.Timer(1800, proc.terminate)
         watchdog.start()
         ui_started = False
@@ -105,12 +128,14 @@ def _prewarm_worker(cfg: Config, ui_dir: Path, venv: Path) -> None:
                 fh.flush()
                 tail.append(line.rstrip())
                 if line.strip():
-                    _PRE["detail"] = mask(line.strip()[:110])
+                    _PRE["detail"] = mask(f"fase {phase}: {line.strip()[:100]}")
                 if "Running on local URL" in line:  # --exit no soportado: la UI arrancó; ya hay deps
                     ui_started = True
                     proc.terminate()
         rc = proc.wait()
         watchdog.cancel()
+        if phase == "full" and _LOG_PROBLEMS.search(log.read_text(encoding="utf-8", errors="replace")):
+            _PRE["notes"].append(f"! Hubo errores de instalación en extensiones; revisa {log}")
         if ui_started or rc == 0:
             _PRE.update(status="ready", detail="(la UI no soportó --exit y arrancó; deps instaladas)" if ui_started else "")
         else:
@@ -119,17 +144,23 @@ def _prewarm_worker(cfg: Config, ui_dir: Path, venv: Path) -> None:
         _PRE.update(status="failed", detail=brief(exc))
 
 
-def start_prewarm(cfg: Config, ui_dir: Path, venv: Path) -> None:
-    t = _PRE["thread"]
-    if t and t.is_alive():
+def start_prewarm(cfg: Config, ui_dir: Path, venv: Path, phase: str = "base") -> None:
+    cur = _PRE["thread"]
+    prev = cur if (cur is not None and cur.is_alive()) else None
+    if prev is not None and phase == "base":
         say("Ya hay una instalación de dependencias en curso.")
         return
-    _PRE.update(status="running", detail="arrancando")
-    t = threading.Thread(target=_prewarm_worker, args=(cfg, ui_dir, venv), daemon=True)
+    if phase == "base":
+        _PRE["notes"] = []
+    _PRE.update(status="running", detail=f"fase {phase}: en cola")
+    t = threading.Thread(target=_prewarm_worker, args=(cfg, ui_dir, venv, phase, prev), daemon=True)
     _PRE["thread"] = t
     t.start()
-    say("Dependencias (torch, requirements): instalando en SEGUNDO PLANO. Sigue con las celdas 4-6 mientras tanto.\n"
-        f"Log: {Path(cfg.workdir) / 'logs' / 'prewarm.log'}")
+    logs = Path(cfg.workdir) / "logs"
+    if phase == "base":
+        say(f"Dependencias (torch, requirements): instalando en SEGUNDO PLANO. Sigue con las celdas 4-6.\nLogs: {logs}")
+    else:
+        say(f"Instaladores de extensiones: en SEGUNDO PLANO (tras las dependencias base). Logs: {logs}")
 
 
 def wait_prewarm() -> None:
@@ -140,6 +171,8 @@ def wait_prewarm() -> None:
             t.join(20)
             if t.is_alive():
                 say(f"  ⏳ {_PRE['detail']}")
+    for note in _PRE["notes"]:
+        say(f"  {note}")
     if _PRE["status"] == "failed":
         say(f"! {prewarm_status()}\n  Sigo: el lanzamiento reintentará y mostrará el error completo.")
     elif _PRE["status"] == "ready":
@@ -170,14 +203,15 @@ def install_ui(cfg: Config) -> None:
 
 def install_extensions(cfg: Config) -> None:
     cfg.validate()
-    ui_dir, _, _ = _require_ui(cfg)
+    ui_dir, venv, _ = _require_ui(cfg)
     extra, ignored = ins.parse_extension_lines(cfg.extra_extensions)
     for line in ignored:
         say(f"! línea sin URL ignorada: {line!r}")
     res = ins.install_extensions(ui_dir, cfg.ui, cfg.extensions, tuple(extra), cfg.update)
-    if "latent_modifier" in cfg.extensions or cfg.ui != "reforge":
-        res.append(ins.check_builtin_latent(ui_dir, cfg.ui))
+    res.append(ins.check_builtin_latent(ui_dir, cfg.ui))
     _report("Extensiones", res)
+    if cfg.prewarm:
+        start_prewarm(cfg, ui_dir, venv, "full")
     say(prewarm_status())
 
 
@@ -199,6 +233,7 @@ def download_models(cfg: Config) -> None:
     token = _civitai_key()
     if not token:
         say("! Sin CIVITAI_API_KEY: solo funcionarán descargas públicas (pégala en la celda 2).")
+    _repair(shared, token)
     items: list[tuple[str, Entry]] = []
     for kind, text in (("checkpoint", cfg.checkpoints), ("lora", cfg.loras), ("vae", cfg.vaes),
                        ("controlnet", cfg.controlnets), ("upscaler", cfg.upscalers)):
@@ -237,6 +272,7 @@ def launch(cfg: Config) -> int:
         dep = ins.ensure_reactor_deps(uv, ins.venv_python(venv), ui_dir)
         if dep:
             _report("Dependencias de extensiones", [dep])
+    _repair(shared, _civitai_key())
     if not _has_checkpoint(shared):
         say("\n! No hay ningún checkpoint en models/Stable-diffusion. La UI abrirá pero NO podrá generar "
             "(y reForge muestra un FileNotFoundError). Descarga uno en la celda 5.")

@@ -35,13 +35,22 @@ Listas de modelos: una entrada por línea: URL de página de Civitai, ID de **ve
 El Python se **autodetecta** leyendo el "tested with 3.xx" del `modules/launch_utils.py` de la UI clonada; si no lo encuentra, usa la tabla; y puedes forzarlo en la celda 3. (*) = valor de tabla sin verificar.
 
 ## Extensiones
-ReActor (**Codeberg**: el repo salió de GitHub), Latent Modifier (reForge: repo `Panchovix/sd_forge_latent_modifier`; en Forge viene integrado), ADetailer, TagComplete, Civitai Browser+, Ultimate SD Upscale, ControlNet (solo a1111), Tiled Diffusion y Regional Prompter (opcionales).
+ReActor (**Codeberg**: el repo salió de GitHub), ADetailer, TagComplete, Civitai Browser+, Ultimate SD Upscale, ControlNet (solo a1111), Tiled Diffusion y Regional Prompter (opcionales).
 
 ## Velocidad
 - Herramientas (uv, aria2, zrok) en paralelo en la celda 1.
-- Torch y requirements se instalan en segundo plano desde la celda 3 (`launch.py --exit --disable-all-extensions`) y se solapan con tus celdas 4–6 y con las descargas de modelos; la celda 7 espera a que terminen. Log: `/content/sd/logs/prewarm.log`.
+- Torch y requirements se instalan en segundo plano desde la celda 3 (`launch.py --exit --disable-all-extensions`). Al ejecutar la celda 4, los instaladores de las extensiones corren detrás (fase 2, `--exit`). Ambos se solapan con tus descargas; la celda 7 espera. Logs: `/content/sd/logs/prewarm-base.log` y `prewarm-full.log`.
 - Descargas de modelos/embeddings: 3 en paralelo, cada una con aria2 (16 conexiones).
 - No se puede evitar descargar torch (varios GB) en cada runtime nuevo de Colab: no hay caché persistente sin Google Drive (no implementado).
+
+**Latent Modifier no se instala**: el README actual de reForge lo da por integrado (acordeón *Classic UNet Tweaks* en txt2img) y Forge lo trae en `extensions-builtin`. La URL antigua `Panchovix/sd_forge_latent_modifier` ya no existe. El lanzador solo comprueba y te informa.
+
+**ReActor**: antes de lanzar se fijan `onnx==1.16.1` e `insightface==0.7.3` (las versiones de su `requirements.txt`) con `uv --no-deps`, para no chocar con el `protobuf==3.20.0` de la UI. Si `import onnx` falla, prueba `protobuf==3.20.3`.
+
+## Descargas
+Civitai sirve en `civitai.com` (SFW), `civitai.red` (catálogo completo) y `civitai.green`: los tres se reconocen, la key se envía solo a esos hosts y, si falla uno, se prueba el espejo. Antes un enlace `.red`/`.green` se trataba como URL genérica: el nombre salía del final de la URL (un número), sin extensión y sin key.
+El nombre real se obtiene de la API, del `Content-Disposition` o de la redirección al CDN; si aun así falta la extensión, se deduce del contenido (safetensors / pickle). Los archivos sin extensión que ya tengas en las carpetas de modelos se renombran al ejecutar las celdas 5 y 7 (si el nombre es un ID de versión de Civitai, se recupera su nombre real).
+Cada archivo se valida al terminar (cabecera safetensors, no-HTML, tamaño esperado de Civitai). Si Civitai devuelve una página de login en vez del modelo, ya no queda un `.safetensors` falso: se borra y el informe dice por qué (con el estado HTTP).
 
 ## Archivos de requisitos
 `requirements.txt` = dependencias del lanzador (solo `uv`; el resto es librería estándar). Cada UI instala las suyas en su venv. Para paquetes extra usa el campo *EXTRA_PIP* (celda 3).
@@ -62,7 +71,14 @@ Verificado aquí: sintaxis, 11 tests de lógica pura (`python -m unittest discov
 - Regional Prompter falla en reForge (`shared.batch_cond_uncond`): ahora solo se instala en a1111.
 - Sin checkpoint, reForge lanza `FileNotFoundError`: el lanzador avisa antes de arrancar.
 
+## Corregido a partir de logs reales (3.ª ronda)
+- zrok ya devolvió URL pública en tu log.
+- Latent Modifier: integrado, no se clona (la URL que usé no existía).
+- ReActor: mi paso previo instalaba el último insightface (2.1) y un onnx 1.23 incompatible con protobuf 3.20.0; ahora versiones exactas.
+- Descargas: validación de contenido, extensión deducida del formato de Civitai y salida con tamaño/velocidad.
+
 ## Suposiciones / desconocido
+- onnx 1.16.1 con protobuf 3.20.0: se asume compatible en ejecución (la metadata de onnx pide >=3.20.2); si no, el fallback instala protobuf 3.20.3 y la UI podría volver a fijar 3.20.0 al arrancar.
 - `--exit` y `--disable-all-extensions` en reForge: si no existen, la UI arranca en el prewarm, se detecta y se detiene (las dependencias ya quedan instaladas).
 - insightface en Linux/Python 3.12: se compila con `--no-build-isolation` (Cython); no verificado. Si falla, el informe muestra el error pip.
 - `onnxruntime-gpu` con el CUDA del driver de Colab: si falla se prueba `onnxruntime` (CPU).

@@ -94,8 +94,6 @@ EXTENSIONS: dict[str, ExtSpec] = {e.key: e for e in (
     ExtSpec("reactor", "https://codeberg.org/Gourieff/sd-webui-reactor",  # movido de GitHub a Codeberg
             
             note="Modelo inswapper: no se descarga aquí (ver README, sección 'Desconocido')."),
-    ExtSpec("latent_modifier", "https://github.com/Panchovix/sd_forge_latent_modifier",
-            only_for=("reforge",), note="reForge lo movió de built-in a repo aparte; en Forge viene integrado."),
     ExtSpec("adetailer", "https://github.com/Bing-su/adetailer"),
     ExtSpec("tagcomplete", "https://github.com/DominikDoom/a1111-sd-webui-tagcomplete"),
     ExtSpec("civitai_browser", "https://github.com/BlafKing/sd-civitai-browser-plus"),
@@ -107,12 +105,9 @@ EXTENSIONS: dict[str, ExtSpec] = {e.key: e for e in (
             note="Forge/reForge traen ControlNet integrado (ASSUMED para classic/neo)."),
 )}
 
-DEFAULT_EXTENSIONS = ("reactor", "latent_modifier", "adetailer", "tagcomplete", "civitai_browser",
+DEFAULT_EXTENSIONS = ("reactor", "adetailer", "tagcomplete", "civitai_browser",
                       "ultimate_upscale", "controlnet")
 
-# "Latent Modifier": integrado en la familia Forge como extensions-builtin/sd_forge_latent_modifier
-# (visto en espejos de Forge; NO verificado en reForge main -> se comprueba tras clonar).
-LATENT_MODIFIER_DIR = "extensions-builtin/sd_forge_latent_modifier"  # solo Forge original
 
 
 @dataclass(frozen=True)

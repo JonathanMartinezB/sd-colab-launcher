@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -8,8 +9,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from .config import (EMBEDDINGS, EXTENSIONS, FORGE_FAMILY, LATENT_MODIFIER_DIR,
-                     SHARED_SUBDIRS, Config, UISpec)
+from .config import EMBEDDINGS, EXTENSIONS, FORGE_FAMILY, SHARED_SUBDIRS, Config, UISpec
 from .downloader import Entry, download_entry
 from .util import CommandError, brief, run, say
 
@@ -208,13 +208,31 @@ def install_extensions(ui_dir: Path, ui_key: str, names: tuple[str, ...],
 
 
 def check_builtin_latent(ui_dir: Path, ui_key: str) -> Result:
-    if ui_key == "reforge":
-        return Result("latent_modifier", True, "se instala como extensión aparte (ver lista de extensiones)")
+    """Latent Modifier no se instala: reForge (README actual) y Forge lo traen integrado."""
     if ui_key not in FORGE_FAMILY:
         return Result("latent_modifier", False, "solo existe en la familia Forge; no aplica a a1111")
-    if (ui_dir / LATENT_MODIFIER_DIR).is_dir():
-        return Result("latent_modifier", True, "integrada en este build")
-    return Result("latent_modifier", False, "no está integrada en este build; añade su repo en extensiones extra")
+    eb = ui_dir / "extensions-builtin"
+    hit: Path | None = None
+    if eb.is_dir():
+        hit = next((p for p in eb.iterdir()
+                    if any(k in p.name.lower() for k in ("latent_modifier", "latentmodifier", "unet_tweaks"))), None)
+        if hit is None:
+            for i, f in enumerate(eb.rglob("*.py")):
+                if i > 600:
+                    break
+                try:
+                    txt = f.read_text(encoding="utf-8", errors="ignore").lower()
+                except OSError:
+                    continue
+                if "latentmodifier" in txt or "latent modifier" in txt or "latent_modifier" in txt:
+                    hit = f
+                    break
+    if hit:
+        return Result("latent_modifier", True, f"integrada en este build ({hit.relative_to(ui_dir)})")
+    if ui_key == "reforge":
+        return Result("latent_modifier", False, "no la encontré en extensions-builtin; el README de reForge dice que viene "
+                      "integrada en el acordeón 'Classic UNet Tweaks' (txt2img): compruébalo en la UI")
+    return Result("latent_modifier", False, "no está integrada en este build")
 
 
 def install_embeddings(shared: Path, token: str, preinstall: bool = True) -> list[Result]:
@@ -228,28 +246,54 @@ def install_embeddings(shared: Path, token: str, preinstall: bool = True) -> lis
     return out
 
 
+# requirements.txt de ReActor: onnx==1.16.1, insightface==0.7.3 (+ albumentations==1.4.3, opencv-python>=4.7.0.72)
+_REACTOR_ONNX, _REACTOR_INSIGHTFACE = "1.16.1", "0.7.3"
+
+
+def _reactor_state(py: Path) -> dict:
+    code = ("import importlib.metadata as m, json\n"
+            "def v(n):\n"
+            "    try:\n        return m.version(n)\n"
+            "    except Exception:\n        return ''\n"
+            "r = {'onnx': v('onnx'), 'insightface': v('insightface'), 'onnx_import': False}\n"
+            "try:\n    import onnx\n    r['onnx_import'] = True\n"
+            "except Exception as e:\n    r['err'] = str(e)[:200]\n"
+            "print(json.dumps(r))")
+    out = subprocess.run([str(py), "-c", code], capture_output=True, text=True)
+    try:
+        return json.loads(out.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return {"err": out.stderr[-200:]}
+
+
+def _reactor_ok(st: dict) -> bool:
+    return (st.get("onnx") == _REACTOR_ONNX and st.get("insightface") == _REACTOR_INSIGHTFACE
+            and bool(st.get("onnx_import")))
+
+
 def ensure_reactor_deps(uv: str, py: Path, ui_dir: Path) -> Result | None:
-    """ReActor necesita insightface + onnxruntime en el venv. Receta sin verificar en Colab:
-    insightface no publica wheels para Linux/py3.12, se compila (Cython + --no-build-isolation)."""
+    """Deja onnx/insightface en las versiones EXACTAS que pide ReActor, sin pasar por el resolver de pip
+    (la UI fija protobuf==3.20.0 y choca con onnx>=1.17). Así el install.py de ReActor no intenta reinstalar."""
     if not (ui_dir / "extensions" / "sd-webui-reactor").is_dir():
         return None
-
-    def importable() -> bool:
-        return subprocess.run([str(py), "-c", "import insightface, onnxruntime"], capture_output=True).returncode == 0
-
-    if importable():
-        return Result("reactor deps", True, "insightface y onnxruntime ya instalados")
+    st = _reactor_state(py)
+    if _reactor_ok(st):
+        return Result("reactor deps", True, f"onnx {_REACTOR_ONNX} + insightface {_REACTOR_INSIGHTFACE} ya instalados")
     env = uv_env()
+    base = [uv, "pip", "install", "--python", str(py)]
     try:
-        run([uv, "pip", "install", "--python", str(py), "cython", "wheel", "setuptools"], env=env, quiet=True)
-        try:
-            run([uv, "pip", "install", "--python", str(py), "--no-build-isolation", "insightface", "onnxruntime-gpu"],
-                env=env, quiet=True)
-        except CommandError as exc:
-            say(f"! onnxruntime-gpu/insightface falló ({brief(exc)}); pruebo con onnxruntime (CPU)...")
-            run([uv, "pip", "install", "--python", str(py), "--no-build-isolation", "insightface", "onnxruntime"],
-                env=env, quiet=True)
+        run([*base, "cython", "wheel", "setuptools"], env=env, quiet=True)
+        run([*base, "--no-deps", f"onnx=={_REACTOR_ONNX}"], env=env, quiet=True)
+        run([*base, "--no-build-isolation", f"insightface=={_REACTOR_INSIGHTFACE}"], env=env, quiet=True)
     except CommandError as exc:
-        return Result("reactor deps", False, f"no pude instalar insightface: {brief(exc)}")
-    ok = importable()
-    return Result("reactor deps", ok, "instalados" if ok else "instalados pero el import sigue fallando")
+        return Result("reactor deps", False, f"fallo instalando onnx/insightface: {brief(exc)}")
+    st = _reactor_state(py)
+    if st.get("onnx") == _REACTOR_ONNX and not st.get("onnx_import"):
+        try:  # el README de ReActor recomienda protobuf 3.20.3 para este error
+            run([*base, "--no-deps", "protobuf==3.20.3"], env=env, quiet=True)
+        except CommandError as exc:
+            return Result("reactor deps", False, f"onnx no importa ({st.get('err', '')}) y protobuf 3.20.3 falló: {brief(exc)}")
+        st = _reactor_state(py)
+    if _reactor_ok(st):
+        return Result("reactor deps", True, f"onnx {_REACTOR_ONNX} + insightface {_REACTOR_INSIGHTFACE} instalados")
+    return Result("reactor deps", False, f"estado final: {st}")

@@ -58,7 +58,6 @@ install_ui(CFG)
 
 C4 = '''#@title 4 · Extensiones
 REACTOR = True  #@param {type:"boolean"}
-LATENT_MODIFIER = True  #@param {type:"boolean"}
 ADETAILER = True  #@param {type:"boolean"}
 TAGCOMPLETE = True  #@param {type:"boolean"}
 CIVITAI_BROWSER = True  #@param {type:"boolean"}
@@ -66,7 +65,9 @@ ULTIMATE_UPSCALE = True  #@param {type:"boolean"}
 CONTROLNET = True  #@param {type:"boolean"}
 TILED_DIFFUSION = False  #@param {type:"boolean"}
 REGIONAL_PROMPTER = False  #@param {type:"boolean"}
-# ControlNet solo se instala en a1111; Latent Modifier solo en reForge (en Forge viene integrado).
+# ControlNet solo se instala en a1111 (Forge/reForge lo traen integrado).
+# Latent Modifier NO se instala: viene integrado en reForge (acordeón 'Classic UNet Tweaks') y en Forge.
+# Regional Prompter solo se instala en a1111 (falla en reForge).
 
 # Extensiones extra: una por línea. Vale la URL sola o "!git clone URL".
 EXTRA_EXTENSIONS = """
@@ -74,7 +75,7 @@ EXTRA_EXTENSIONS = """
 """
 
 from sdcolab import install_extensions
-_on = {"reactor": REACTOR, "latent_modifier": LATENT_MODIFIER, "adetailer": ADETAILER,
+_on = {"reactor": REACTOR, "adetailer": ADETAILER,
        "tagcomplete": TAGCOMPLETE, "civitai_browser": CIVITAI_BROWSER, "ultimate_upscale": ULTIMATE_UPSCALE,
        "controlnet": CONTROLNET, "tiled_diffusion": TILED_DIFFUSION, "regional_prompter": REGIONAL_PROMPTER}
 CFG.extensions = tuple(k for k, v in _on.items() if v)
