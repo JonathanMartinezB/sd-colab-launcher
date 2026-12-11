@@ -83,6 +83,34 @@ class Pure(unittest.TestCase):
         self.assertIn("codeberg.org", EXTENSIONS["reactor"].url)
         self.assertEqual(EXTENSIONS["latent_modifier"].only_for, ("reforge",))
 
+    def test_ui_env(self):
+        import os
+        old = {k: os.environ.get(k) for k in ("MPLBACKEND", "PYTHONPATH", "UV_SYSTEM_PYTHON")}
+        try:
+            os.environ.update({"MPLBACKEND": "module://matplotlib_inline.backend_inline",
+                               "PYTHONPATH": "/env/python", "UV_SYSTEM_PYTHON": "1"})
+            env = ins.ui_env()
+            self.assertEqual(env["MPLBACKEND"], "agg")
+            self.assertNotIn("PYTHONPATH", env)
+            self.assertNotIn("UV_SYSTEM_PYTHON", env)
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+    def test_zrok_real_log_line(self):
+        line = ('{"time":"2026-12-10T03:43:41Z","level":"INFO","msg":"access your zrok share at the following '
+                'endpoints:\\n fsuwlczknrop.shares.zrok.io"}')
+        self.assertEqual(extract_zrok_url(line), "https://fsuwlczknrop.shares.zrok.io")
+        self.assertIsNone(extract_zrok_url('{"time":"x","level":"INFO","msg":"enabled"}'))
+
+    def test_dedupe_args_and_regional(self):
+        from sdcolab.config import EXTENSIONS
+        cfg = Config(ui="reforge", extra_args="--enable-insecure-extension-access --theme dark --xformers")
+        line = ins.build_commandline(UIS["reforge"], cfg)
+        self.assertEqual(line.count("--enable-insecure-extension-access"), 1)
+        self.assertIn("--theme dark", line)
+        self.assertEqual(EXTENSIONS["regional_prompter"].only_for, ("a1111",))
+
     def test_link_shared(self):
         with tempfile.TemporaryDirectory() as t:
             root = Path(t)

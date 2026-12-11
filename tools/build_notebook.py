@@ -6,9 +6,10 @@ C1 = '''#@title 1 · Descargar el lanzador { display-mode: "form" }
 REPO_URL = "https://github.com/JonathanMartinezB/sd-colab-launcher"  #@param {type:"string"}
 BRANCH = "main"  #@param {type:"string"}
 
-import os, subprocess, sys
-if "YOUR_USER" in REPO_URL:
-    raise SystemExit("Edita REPO_URL con la URL de TU repo (reemplaza YOUR_USER).")
+import os, re, subprocess, sys
+REPO_URL = REPO_URL.strip().rstrip("/")
+if not re.fullmatch(r"https://github\\.com/[\\w.-]+/[\\w.-]+", REPO_URL):
+    raise SystemExit(f"REPO_URL inválida: {REPO_URL!r}. Formato: https://github.com/USUARIO/REPO")
 LAUNCHER_DIR = "/content/sd-colab-launcher"
 if os.path.isdir(LAUNCHER_DIR):
     subprocess.run(["git", "-C", LAUNCHER_DIR, "pull", "--ff-only"], check=False)
@@ -17,9 +18,10 @@ else:
 if LAUNCHER_DIR not in sys.path:
     sys.path.insert(0, LAUNCHER_DIR)
 
-from sdcolab import Config
+from sdcolab import Config, prepare_tools
 CFG = Config()   # configuración compartida por todas las celdas
-print("Lanzador listo.")
+print("Lanzador listo. Instalando herramientas (uv, aria2, zrok) en paralelo...")
+prepare_tools(CFG)
 '''
 
 C2 = '''#@title 2 · Keys { display-mode: "form" }
@@ -44,10 +46,13 @@ TORCH_COMMAND = ""  #@param {type:"string"}
 EXTRA_PIP = ""  #@param {type:"string"}
 #@markdown Paquetes pip extra para el venv, separados por espacio.
 UPDATE_IF_INSTALLED = True  #@param {type:"boolean"}
+PREWARM = True  #@param {type:"boolean"}
+#@markdown `PREWARM`: instala torch y dependencias **en segundo plano** mientras sigues con las celdas 4-6.
 
 from sdcolab import install_ui
 CFG.ui, CFG.ref, CFG.python = UI, REF.strip(), PYTHON_VERSION.strip()
 CFG.torch_command, CFG.extra_pip, CFG.update = TORCH_COMMAND.strip(), EXTRA_PIP.strip(), UPDATE_IF_INSTALLED
+CFG.prewarm = PREWARM
 install_ui(CFG)
 '''
 
@@ -78,6 +83,7 @@ install_extensions(CFG)
 '''
 
 C5 = '''#@title 5 · Modelos (una URL o ID por línea; Civitai: URL de la página o ID de VERSIÓN)
+# IMPORTANTE: pon al menos UN checkpoint o la UI abrirá pero no podrá generar.
 # Ejemplos:
 #   https://civitai.com/models/12345?modelVersionId=67890
 #   67890
@@ -150,7 +156,7 @@ def code(t, form=True):
 nb = {
     "cells": [
         md("# Stable Diffusion · Colab Launcher\nRuntime con **GPU**. Ejecuta en orden: 1 → 2 → 3 → 4/5/6 → 7.\n"
-           "Las celdas 4, 5 y 6 se pueden repetir cuando quieras añadir cosas (mientras la 7 no esté corriendo)."),
+           "Las celdas 4, 5 y 6 se pueden repetir cuando quieras añadir cosas (mientras la 7 no esté corriendo).\nAl terminar la celda 3, torch y las dependencias se instalan en segundo plano; la celda 7 espera a que acaben."),
         code(C1), code(C2), code(C3), code(C4, False), code(C5, False), code(C6, False), code(C7), code(C8),
     ],
     "metadata": {"accelerator": "GPU", "colab": {"gpuType": "T4", "provenance": []},

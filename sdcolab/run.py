@@ -2,19 +2,23 @@
 from __future__ import annotations
 
 import os
+import shutil
 import socket
 import subprocess
 import threading
 import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import installer as ins
 from . import tunnel
-from .config import EXTENSIONS, UIS, Config
-from .downloader import download_entry, parse_entries
+from .config import EMBEDDINGS, UIS, Config
+from .downloader import Entry, download_entry, parse_entries
 from .keys import get_key
 from .util import brief, mask, register_secret, say
+
+_PRE: dict = {"thread": None, "status": "idle", "detail": ""}
 
 
 def paths(cfg: Config) -> tuple[Path, Path, Path]:
@@ -39,6 +43,110 @@ def _civitai_key() -> str:
     return get_key("CIVITAI_API_KEY", "Civitai API key", required=False, ask=False)
 
 
+def _download_many(items: list[tuple[str, Entry]], shared: Path, token: str) -> list[ins.Result]:
+    """Descargas en paralelo (3 a la vez); conserva el orden del informe."""
+    def one(item: tuple[str, Entry]) -> ins.Result:
+        label, e = item
+        try:
+            return ins.Result(label, True, download_entry(e, shared, token).name)
+        except Exception as exc:
+            return ins.Result(label, False, brief(exc))
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        return list(ex.map(one, items))
+
+
+# ---------- herramientas (celda 1) ----------
+def prepare_tools(cfg: Config) -> None:
+    """uv, aria2 y zrok en paralelo: son independientes de la UI elegida."""
+    jobs = {"uv + aria2": ins.ensure_tools}
+    if cfg.use_zrok:
+        jobs["zrok"] = lambda: tunnel.install_zrok(Path(cfg.workdir) / "bin", cfg.zrok_version)
+    with ThreadPoolExecutor(max_workers=len(jobs)) as ex:
+        futs = {name: ex.submit(fn) for name, fn in jobs.items()}
+        for name, fut in futs.items():
+            try:
+                fut.result()
+                say(f"  [OK] {name}")
+            except Exception as exc:
+                say(f"  [!!] {name}: {brief(exc)}")
+
+
+# ---------- dependencias en segundo plano ----------
+def prewarm_status() -> str:
+    st, det = _PRE["status"], _PRE["detail"]
+    return {"idle": "Dependencias: sin iniciar",
+            "running": f"Dependencias: instalando en segundo plano... ({det})",
+            "ready": f"Dependencias: listas. {det}".strip(),
+            "failed": f"Dependencias: FALLÓ -> {det}"}[st]
+
+
+def _prewarm_worker(cfg: Config, ui_dir: Path, venv: Path) -> None:
+    spec = UIS[cfg.ui]
+    log = Path(cfg.workdir) / "logs" / "prewarm.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    env = ins.ui_env()
+    env.update({"COMMANDLINE_ARGS": ins.build_commandline(spec, cfg) + " --exit --disable-all-extensions",
+                "VIRTUAL_ENV": str(venv), "PATH": f"{venv / 'bin'}{os.pathsep}{os.environ['PATH']}",
+                "PYTHONUNBUFFERED": "1", "GIT_TERMINAL_PROMPT": "0"})
+    if cfg.torch_command:
+        env["TORCH_COMMAND"] = cfg.torch_command
+    tail: deque[str] = deque(maxlen=40)
+    try:
+        proc = subprocess.Popen([str(ins.venv_python(venv)), "launch.py"], cwd=ui_dir, env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                bufsize=1, errors="replace")
+        watchdog = threading.Timer(1800, proc.terminate)
+        watchdog.start()
+        ui_started = False
+        assert proc.stdout is not None
+        with open(log, "w", encoding="utf-8") as fh:
+            for line in proc.stdout:
+                fh.write(mask(line))
+                fh.flush()
+                tail.append(line.rstrip())
+                if line.strip():
+                    _PRE["detail"] = mask(line.strip()[:110])
+                if "Running on local URL" in line:  # --exit no soportado: la UI arrancó; ya hay deps
+                    ui_started = True
+                    proc.terminate()
+        rc = proc.wait()
+        watchdog.cancel()
+        if ui_started or rc == 0:
+            _PRE.update(status="ready", detail="(la UI no soportó --exit y arrancó; deps instaladas)" if ui_started else "")
+        else:
+            _PRE.update(status="failed", detail=mask(" | ".join(list(tail)[-3:]))[:400])
+    except Exception as exc:
+        _PRE.update(status="failed", detail=brief(exc))
+
+
+def start_prewarm(cfg: Config, ui_dir: Path, venv: Path) -> None:
+    t = _PRE["thread"]
+    if t and t.is_alive():
+        say("Ya hay una instalación de dependencias en curso.")
+        return
+    _PRE.update(status="running", detail="arrancando")
+    t = threading.Thread(target=_prewarm_worker, args=(cfg, ui_dir, venv), daemon=True)
+    _PRE["thread"] = t
+    t.start()
+    say("Dependencias (torch, requirements): instalando en SEGUNDO PLANO. Sigue con las celdas 4-6 mientras tanto.\n"
+        f"Log: {Path(cfg.workdir) / 'logs' / 'prewarm.log'}")
+
+
+def wait_prewarm() -> None:
+    t = _PRE["thread"]
+    if t and t.is_alive():
+        say("Esperando a que terminen las dependencias en segundo plano...")
+        while t.is_alive():
+            t.join(20)
+            if t.is_alive():
+                say(f"  ⏳ {_PRE['detail']}")
+    if _PRE["status"] == "failed":
+        say(f"! {prewarm_status()}\n  Sigo: el lanzamiento reintentará y mostrará el error completo.")
+    elif _PRE["status"] == "ready":
+        say("Dependencias listas.")
+
+
+# ---------- etapas ----------
 def install_ui(cfg: Config) -> None:
     cfg.validate()
     spec = UIS[cfg.ui]
@@ -56,6 +164,8 @@ def install_ui(cfg: Config) -> None:
     ins.link_shared(ui_dir, shared)
     ins.install_pip(uv, py, cfg.extra_pip)
     say(f"\nUI lista en {ui_dir}")
+    if cfg.prewarm:
+        start_prewarm(cfg, ui_dir, venv)
 
 
 def install_extensions(cfg: Config) -> None:
@@ -68,38 +178,36 @@ def install_extensions(cfg: Config) -> None:
     if "latent_modifier" in cfg.extensions or cfg.ui != "reforge":
         res.append(ins.check_builtin_latent(ui_dir, cfg.ui))
     _report("Extensiones", res)
+    say(prewarm_status())
 
 
 def install_embeddings(cfg: Config) -> None:
     _, _, shared = paths(cfg)
     token = _civitai_key()
-    res = ins.install_embeddings(shared, token, cfg.preinstall_embeddings)
-    for e in parse_entries(cfg.embeddings, "embedding"):
-        try:
-            res.append(ins.Result(e.ref, True, download_entry(e, shared, token).name))
-        except Exception as exc:
-            res.append(ins.Result(e.ref, False, brief(exc)))
-    _report("Embeddings", res)
+    items = [(e.name, Entry("embedding", str(e.civitai_version_id))) for e in
+             (EMBEDDINGS if cfg.preinstall_embeddings else ())]
+    items += [(e.ref, e) for e in parse_entries(cfg.embeddings, "embedding")]
+    if items:
+        _report("Embeddings", _download_many(items, shared, token))
+    else:
+        say("Sin embeddings que descargar.")
+    say(prewarm_status())
 
 
 def download_models(cfg: Config) -> None:
     _, _, shared = paths(cfg)
     token = _civitai_key()
     if not token:
-        say("! Sin CIVITAI_API_KEY: solo funcionarán descargas públicas (pega la key en la celda 2).")
-    res: list[ins.Result] = []
-    groups = (("checkpoint", cfg.checkpoints), ("lora", cfg.loras), ("vae", cfg.vaes),
-              ("controlnet", cfg.controlnets), ("upscaler", cfg.upscalers))
-    for kind, text in groups:
-        for e in parse_entries(text, kind):
-            try:
-                res.append(ins.Result(f"{kind}: {e.ref}", True, download_entry(e, shared, token).name))
-            except Exception as exc:
-                res.append(ins.Result(f"{kind}: {e.ref}", False, brief(exc)))
-    if res:
-        _report("Modelos", res)
+        say("! Sin CIVITAI_API_KEY: solo funcionarán descargas públicas (pégala en la celda 2).")
+    items: list[tuple[str, Entry]] = []
+    for kind, text in (("checkpoint", cfg.checkpoints), ("lora", cfg.loras), ("vae", cfg.vaes),
+                       ("controlnet", cfg.controlnets), ("upscaler", cfg.upscalers)):
+        items += [(f"{kind}: {e.ref}", e) for e in parse_entries(text, kind)]
+    if items:
+        _report("Modelos", _download_many(items, shared, token))
     else:
         say("Nada que descargar: las listas están vacías.")
+    say(prewarm_status())
 
 
 def _wait_port(port: int, proc: subprocess.Popen, timeout: float = 1800.0) -> bool:
@@ -113,12 +221,26 @@ def _wait_port(port: int, proc: subprocess.Popen, timeout: float = 1800.0) -> bo
     return False
 
 
+def _has_checkpoint(shared: Path) -> bool:
+    d = shared / "models" / "Stable-diffusion"
+    return d.is_dir() and any(p.suffix.lower() in (".safetensors", ".ckpt") for p in d.iterdir())
+
+
 def launch(cfg: Config) -> int:
     cfg.validate()
     spec = UIS[cfg.ui]
-    ui_dir, venv, _ = _require_ui(cfg)
+    ui_dir, venv, shared = _require_ui(cfg)
     zrok_token = get_key("ZROK_TOKEN", "zrok token", required=True) if cfg.use_zrok else ""
-    env = ins.uv_env()
+    wait_prewarm()
+    uv = shutil.which("uv")
+    if uv:
+        dep = ins.ensure_reactor_deps(uv, ins.venv_python(venv), ui_dir)
+        if dep:
+            _report("Dependencias de extensiones", [dep])
+    if not _has_checkpoint(shared):
+        say("\n! No hay ningún checkpoint en models/Stable-diffusion. La UI abrirá pero NO podrá generar "
+            "(y reForge muestra un FileNotFoundError). Descarga uno en la celda 5.")
+    env = ins.ui_env()
     env.update({"COMMANDLINE_ARGS": ins.build_commandline(spec, cfg), "VIRTUAL_ENV": str(venv),
                 "PATH": f"{venv / 'bin'}{os.pathsep}{os.environ['PATH']}",
                 "PYTHONUNBUFFERED": "1", "GIT_TERMINAL_PROMPT": "0"})
@@ -127,7 +249,7 @@ def launch(cfg: Config) -> int:
     if cfg.gradio_auth:
         register_secret(cfg.gradio_auth.split(":", 1)[1])
 
-    say("\nLanzando WebUI (la primera vez instala torch y dependencias: paciencia)...\n")
+    say("\nLanzando WebUI...\n")
     web = subprocess.Popen([str(ins.venv_python(venv)), "launch.py"], cwd=ui_dir, env=env,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                            bufsize=1, errors="replace")
@@ -170,6 +292,7 @@ def launch(cfg: Config) -> int:
 
 def run(cfg: Config) -> int:
     """Todo seguido (uso por CLI). En el notebook se usan las etapas por separado."""
+    prepare_tools(cfg)
     install_ui(cfg)
     install_extensions(cfg)
     install_embeddings(cfg)

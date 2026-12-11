@@ -35,6 +35,19 @@ def uv_env() -> dict[str, str]:
     """Entorno sin UV_SYSTEM_PYTHON (Colab lo define y haría que uv toque el Python del sistema)."""
     env = dict(os.environ)
     env.pop("UV_SYSTEM_PYTHON", None)
+    env["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
+    return env
+
+
+def ui_env() -> dict[str, str]:
+    """Entorno limpio para el proceso de la WebUI (corre en su propio venv, sin los extras del kernel de Colab).
+
+    - MPLBACKEND: Colab lo fija a matplotlib_inline, que el venv no tiene -> matplotlib falla al importar.
+    - PYTHONPATH: evita que paquetes del kernel se cuelen en el venv.
+    """
+    env = uv_env()
+    env["MPLBACKEND"] = "agg"
+    env.pop("PYTHONPATH", None)
     return env
 
 
@@ -69,7 +82,8 @@ def build_commandline(spec: UISpec, cfg: Config) -> str:
     if cfg.gradio_auth:
         parts += ["--gradio-auth", cfg.gradio_auth]
     s = " ".join(shlex.quote(p) for p in parts)
-    return f"{s} {cfg.extra_args}".strip()
+    extra = [t for t in shlex.split(cfg.extra_args) if t not in spec.flags]  # quita flags booleanos repetidos
+    return " ".join([s, *(shlex.quote(t) for t in extra)]).strip()
 
 
 def check_gpu() -> str:
@@ -212,3 +226,30 @@ def install_embeddings(shared: Path, token: str, preinstall: bool = True) -> lis
         except Exception as exc:  # un embedding caído no bloquea el resto
             out.append(Result(e.name, False, brief(exc)))
     return out
+
+
+def ensure_reactor_deps(uv: str, py: Path, ui_dir: Path) -> Result | None:
+    """ReActor necesita insightface + onnxruntime en el venv. Receta sin verificar en Colab:
+    insightface no publica wheels para Linux/py3.12, se compila (Cython + --no-build-isolation)."""
+    if not (ui_dir / "extensions" / "sd-webui-reactor").is_dir():
+        return None
+
+    def importable() -> bool:
+        return subprocess.run([str(py), "-c", "import insightface, onnxruntime"], capture_output=True).returncode == 0
+
+    if importable():
+        return Result("reactor deps", True, "insightface y onnxruntime ya instalados")
+    env = uv_env()
+    try:
+        run([uv, "pip", "install", "--python", str(py), "cython", "wheel", "setuptools"], env=env, quiet=True)
+        try:
+            run([uv, "pip", "install", "--python", str(py), "--no-build-isolation", "insightface", "onnxruntime-gpu"],
+                env=env, quiet=True)
+        except CommandError as exc:
+            say(f"! onnxruntime-gpu/insightface falló ({brief(exc)}); pruebo con onnxruntime (CPU)...")
+            run([uv, "pip", "install", "--python", str(py), "--no-build-isolation", "insightface", "onnxruntime"],
+                env=env, quiet=True)
+    except CommandError as exc:
+        return Result("reactor deps", False, f"no pude instalar insightface: {brief(exc)}")
+    ok = importable()
+    return Result("reactor deps", ok, "instalados" if ok else "instalados pero el import sigue fallando")

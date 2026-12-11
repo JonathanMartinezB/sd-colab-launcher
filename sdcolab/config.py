@@ -101,7 +101,8 @@ EXTENSIONS: dict[str, ExtSpec] = {e.key: e for e in (
     ExtSpec("civitai_browser", "https://github.com/BlafKing/sd-civitai-browser-plus"),
     ExtSpec("ultimate_upscale", "https://github.com/Coyote-A/ultimate-upscale-for-automatic1111"),
     ExtSpec("tiled_diffusion", "https://github.com/pkuliyi2015/multidiffusion-upscaler-for-automatic1111"),
-    ExtSpec("regional_prompter", "https://github.com/hako-mikan/sd-webui-regional-prompter"),
+    ExtSpec("regional_prompter", "https://github.com/hako-mikan/sd-webui-regional-prompter", only_for=("a1111",),
+            note="Falla en reForge (AttributeError shared.batch_cond_uncond, visto en log real)."),
     ExtSpec("controlnet", "https://github.com/Mikubill/sd-webui-controlnet", only_for=("a1111",),
             note="Forge/reForge traen ControlNet integrado (ASSUMED para classic/neo)."),
 )}
@@ -137,6 +138,7 @@ class Config:
     update: bool = True                 # git pull si ya estaba clonado
     python: str = ""                    # "" = autodetecta lo que pide la UI; si no, el de UISpec
     torch_command: str = ""             # vacío = lo que decida el launch.py de la UI
+    prewarm: bool = True                # instalar torch/dependencias en segundo plano al instalar la UI
     extra_pip: str = ""                 # paquetes pip extra para el venv, separados por espacio
     extensions: tuple[str, ...] = DEFAULT_EXTENSIONS
     extra_extensions: str = ""          # texto: una URL por línea (admite "!git clone URL")

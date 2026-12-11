@@ -13,12 +13,30 @@ from pathlib import Path
 
 from .util import mask, register_secret, run, say
 
-_URL = re.compile(r"https://[A-Za-z0-9.-]*zrok[A-Za-z0-9.-]*[^\s\"']*")
+_ENDPOINT = re.compile(r"endpoints?:\s*(\S+)", re.I)
+_LEGACY = re.compile(r"https://[A-Za-z0-9.-]*zrok[A-Za-z0-9.-]*[^\s\"']*")
+_SHARE_HOST = re.compile(r"[A-Za-z0-9-]+\.shares?\.zrok\.io")
 
 
 def extract_zrok_url(line: str) -> str | None:
-    m = _URL.search(line)
-    return m.group(0).rstrip(".,)") if m else None
+    """zrok 2.x --headless emite JSON (slog): el host va en 'msg', sin esquema."""
+    text = line
+    try:
+        obj = json.loads(line)
+        if isinstance(obj, dict):
+            text = str(obj.get("msg", ""))
+    except ValueError:
+        pass
+    m = _ENDPOINT.search(text)
+    if m:
+        cand = m.group(1).strip().rstrip(".,)")
+        if "." in cand:
+            return cand if cand.startswith("http") else f"https://{cand}"
+    m = _LEGACY.search(text)
+    if m:
+        return m.group(0).rstrip(".,)")
+    m = _SHARE_HOST.search(text)
+    return f"https://{m.group(0)}" if m else None
 
 
 def pick_asset(names: list[str]) -> str | None:
