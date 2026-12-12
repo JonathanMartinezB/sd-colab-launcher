@@ -93,6 +93,10 @@ class ExtSpec:
     url: str
     only_for: tuple[str, ...] = ()  # vacío = todas
     note: str = ""
+    url_by_ui: tuple[tuple[str, str], ...] = ()  # (ui, url alternativa)
+
+    def url_for(self, ui: str) -> str:
+        return dict(self.url_by_ui).get(ui, self.url)
 
 
 EXTENSIONS: dict[str, ExtSpec] = {e.key: e for e in (
@@ -101,7 +105,14 @@ EXTENSIONS: dict[str, ExtSpec] = {e.key: e for e in (
             note="Modelo inswapper: no se descarga aquí (ver README, sección 'Desconocido')."),
     ExtSpec("adetailer", "https://github.com/Bing-su/adetailer"),
     ExtSpec("tagcomplete", "https://github.com/DominikDoom/a1111-sd-webui-tagcomplete"),
-    ExtSpec("civitai_browser", "https://github.com/BlafKing/sd-civitai-browser-plus"),
+    ExtSpec("civitai_browser", "https://github.com/BlafKing/sd-civitai-browser-plus",
+            url_by_ui=(("neo", "https://github.com/eduardoabreu81/sd-civitai-browser-neo"),),
+            note="En Neo se usa sd-civitai-browser-neo (solo Gradio 4)."),
+    ExtSpec("infinite_image_browsing", "https://github.com/zanllp/sd-webui-infinite-image-browsing",
+            url_by_ui=(("neo", "https://github.com/Dusky-dev/infinite-image-browsing-xl"),),
+            note="Explorador de imágenes con descarga por lotes. En Neo: fork probado en Neo (el upstream tenía conflictos)."),
+    ExtSpec("lobe_theme_neo", "https://github.com/LeonWGal/lobe-theme-neo", only_for=("neo",),
+            note="Tema Lobe adaptado a Forge Neo (Gradio 4). Opcional; el Lobe original da fallos de layout en Neo."),
     ExtSpec("ultimate_upscale", "https://github.com/Coyote-A/ultimate-upscale-for-automatic1111"),
     ExtSpec("tiled_diffusion", "https://github.com/pkuliyi2015/multidiffusion-upscaler-for-automatic1111"),
     ExtSpec("regional_prompter", "https://github.com/hako-mikan/sd-webui-regional-prompter", only_for=("a1111",),
@@ -110,7 +121,7 @@ EXTENSIONS: dict[str, ExtSpec] = {e.key: e for e in (
             note="Forge/reForge traen ControlNet integrado (ASSUMED para classic/neo)."),
 )}
 
-DEFAULT_EXTENSIONS = ("reactor", "adetailer", "tagcomplete", "civitai_browser",
+DEFAULT_EXTENSIONS = ("reactor", "adetailer", "tagcomplete", "civitai_browser", "infinite_image_browsing",
                       "ultimate_upscale", "controlnet")
 
 
@@ -140,7 +151,9 @@ class Config:
     torch_command: str = ""             # vacío = lo que decida el launch.py de la UI
     prewarm: bool = True                # instalar torch/dependencias en segundo plano al instalar la UI
     extra_pip: str = ""                 # paquetes pip extra para el venv, separados por espacio
-    adaptive_ui: bool = True            # extensión local: galería grande/adaptable
+    adaptive_ui: bool = True            # extensión local: galería grande/adaptable + botones de descarga
+    gallery_height: str = "80vh"        # opción 'Gallery height' de Forge (CSS válido); "" = no tocar
+    drive_outputs: bool = False         # guardar outputs/ en Google Drive (pide autorizar en la celda)
     outputs_sync_dir: str = ""          # p. ej. /content/drive/MyDrive/sd-outputs: copia las imágenes generadas
     extensions: tuple[str, ...] = DEFAULT_EXTENSIONS
     extra_extensions: str = ""          # texto: una URL por línea (admite "!git clone URL")
