@@ -1,27 +1,49 @@
-/* colab-adaptive-ui: galería de salida grande y adaptable.
-   Selectores de Gradio 3/4 SIN verificar en tu build: si algo no cambia, inspecciona el elemento
-   (clic derecho > Inspeccionar) y pásame sus clases. */
-#txt2img_gallery, #img2img_gallery, #extras_gallery {
-  min-height: min(70vh, 760px) !important;
+/* colab-adaptive-ui — galería grande, columna de resultados ancha y barra de descarga.
+   Pensado para Gradio 4.40 (Forge Neo). Los selectores NO están verificados en tu build: si algo no cambia,
+   inspecciona el elemento (clic derecho > Inspeccionar) y ajusta este archivo. */
+
+/* 1) Columna de resultados más ancha (la de ajustes cede espacio) */
+#txt2img_settings, #img2img_settings { flex: 1 1 0 !important; min-width: 340px !important; }
+#txt2img_results, #img2img_results   { flex: 2 1 0 !important; min-width: 0 !important; }
+
+/* 2) La galería ocupa alto de pantalla. La vista previa se dibuja DENTRO de este contenedor,
+      así que al crecer el contenedor crece la imagen. Se anula el tope de Gradio (.fixed-height: max-height 55vh). */
+:is(#txt2img_gallery, #img2img_gallery, #extras_gallery) {
+  min-height: 78vh !important;
   max-height: none !important;
 }
-/* Rejilla: miniaturas grandes que se adaptan al ancho disponible */
-#txt2img_gallery .grid-container, #img2img_gallery .grid-container, #extras_gallery .grid-container {
+:is(#txt2img_gallery, #img2img_gallery, #extras_gallery) :is(.fixed-height, .grid-wrap, .gallery-container) {
+  min-height: 78vh !important;
+  max-height: none !important;
+}
+:is(#txt2img_gallery, #img2img_gallery, #extras_gallery) .preview { max-height: none !important; }
+:is(#txt2img_gallery, #img2img_gallery, #extras_gallery) .preview img {
+  width: 100% !important; height: 100% !important; max-height: none !important; object-fit: contain !important;
+}
+
+/* 3) Rejilla (sin imagen seleccionada): miniaturas grandes y adaptables */
+:is(#txt2img_gallery, #img2img_gallery, #extras_gallery) .grid-container {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)) !important;
 }
-#txt2img_gallery .thumbnail-item, #img2img_gallery .thumbnail-item, #extras_gallery .thumbnail-item {
-  aspect-ratio: auto !important;
-  height: auto !important;
+:is(#txt2img_gallery, #img2img_gallery, #extras_gallery) .thumbnail-item { aspect-ratio: auto !important; height: auto !important; }
+
+/* 4) Barra de botones (la crea adaptive_gallery.js) */
+.cad-toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; align-items: center; }
+.cad-toolbar button {
+  padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 0.9em;
+  border: 1px solid var(--button-secondary-border-color, #666);
+  background: var(--button-secondary-background-fill, #333);
+  color: var(--button-secondary-text-color, inherit);
 }
-/* Vista previa grande */
-#txt2img_gallery .preview, #img2img_gallery .preview, #extras_gallery .preview {
-  min-height: min(75vh, 900px) !important;
-}
-#txt2img_gallery .preview img, #img2img_gallery .preview img, #extras_gallery .preview img {
-  max-height: 80vh !important;
-  object-fit: contain !important;
-}
-/* Pantallas estrechas (móvil): columnas apiladas a todo el ancho */
+.cad-toolbar button:hover { filter: brightness(1.2); }
+.cad-toolbar .cad-msg { font-size: 0.85em; opacity: 0.8; }
+
+/* 5) Pantalla completa: la galería usa todo el alto */
+:is(#txt2img_gallery, #img2img_gallery, #extras_gallery):fullscreen { min-height: 100vh !important; background: var(--background-fill-primary, #111); }
+
+/* 6) Móvil / ventana estrecha */
 @media (max-width: 900px) {
-  #txt2img_results, #img2img_results, #extras_results { min-width: 100% !important; }
+  #txt2img_results, #img2img_results { min-width: 100% !important; }
+  :is(#txt2img_gallery, #img2img_gallery, #extras_gallery),
+  :is(#txt2img_gallery, #img2img_gallery, #extras_gallery) :is(.fixed-height, .grid-wrap, .gallery-container) { min-height: 60vh !important; }
 }
