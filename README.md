@@ -49,8 +49,14 @@ El propio README de reForge recomienda **Forge Neo** para estas familias nuevas 
 Carpetas (compartidas): checkpoint/DiT → `models/Stable-diffusion`, codificador de texto → `models/text_encoder` (lista *TEXT_ENCODERS* de la celda 5), VAE → `models/VAE`. Para Krea 2, el README de la extensión `sd-forge-krea2` indica DiT + Qwen3-VL (text encoder) + VAE de Qwen-Image. Neo mueve `embeddings` a `models/embeddings`: se enlazan ambas rutas.
 ⚠️ Neo declara mínimos de 6 GB VRAM / 16 GB RAM (según copias de su README). Una T4 de Colab tiene VRAM de sobra, pero la RAM del plan gratis puede quedarse corta con modelos grandes (Krea 2 es de 12B): usa variantes fp8.
 
-## Interfaz adaptable
-La casilla *ADAPTIVE_UI* (celda 4) instala la extensión local `colab-adaptive-ui` (`sdcolab/assets/`): CSS que agranda y adapta la galería de salida (rejilla, vista previa, pantallas estrechas) y un JS que abre la vista previa grande al terminar la generación. Los selectores de Gradio **no están verificados** en tu build; si algo no cambia, inspecciona el elemento y ajusta `style.css`.
+## Interfaz adaptable (casilla *ADAPTIVE_UI*, celda 4)
+Instala la extensión local `colab-adaptive-ui` (`sdcolab/assets/`):
+- **Barra sobre la galería** (txt2img, img2img, extras): **⬇ Descargar** (la imagen que ves, con su nombre real y metadatos PNG), **⛶ Ampliar** y **⬇ Todas**. No depende de las clases de Gradio: localiza las imágenes por sí misma.
+- **Visor a pantalla completa**: zoom con rueda o pellizco (hacia el cursor), arrastrar para mover, doble clic 2.5×, `←`/`→` entre imágenes, `+`/`-`/`0`, `D` descarga, `Esc` cierra. También se abre con doble clic sobre cualquier imagen de la galería.
+- Abre la vista previa grande al terminar de generar, y CSS que agranda la galería y apila columnas en pantallas estrechas (esto último usa selectores de Gradio sin verificar).
+
+## Guardar las imágenes
+El disco de Colab se borra al cerrar. En la celda 7, *SAVE_OUTPUTS_TO_DRIVE* monta Drive y copia las imágenes nuevas a *Mi unidad/sd-outputs* cada 20 s (no se enlaza la carpeta `outputs` para no romper las rutas permitidas de Gradio). La celda opcional 9 crea un zip de todas las imágenes y lo descarga (con la celda 7 detenida).
 
 ## Extensiones
 ReActor (**Codeberg**: el repo salió de GitHub), ADetailer, TagComplete, Civitai Browser+, Ultimate SD Upscale, ControlNet (solo a1111), Tiled Diffusion y Regional Prompter (opcionales).
@@ -74,7 +80,7 @@ Cada archivo se valida al terminar (cabecera safetensors, no-HTML, tamaño esper
 `requirements.txt` = dependencias del lanzador (solo `uv`; el resto es librería estándar). Cada UI instala las suyas en su venv. Para paquetes extra usa el campo *EXTRA_PIP* (celda 3).
 
 ## Estado real
-Verificado aquí: sintaxis, 11 tests de lógica pura (`python -m unittest discover -s tests`) y la cadena de descarga + mensajes de error contra un servidor local.
+Verificado aquí: sintaxis, tests de lógica pura (`python -m unittest discover -s tests`) y la lógica del visor JS en un DOM simulado (`npm i jsdom && node tests/js/test_gallery.js`: 23 comprobaciones; **no** es Gradio real) y la cadena de descarga + mensajes de error contra un servidor local.
 **No ejecutado en Colab de principio a fin.** Corregido a partir de un log real de ejecución:
 - reForge `main` exige Python 3.11–3.14 (probado en 3.12); con 3.10 fallaba al instalar torch. Ahora usa 3.12.
 - ReActor ya no está en GitHub → URL de Codeberg.
