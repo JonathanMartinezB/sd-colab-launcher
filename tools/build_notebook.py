@@ -139,10 +139,19 @@ USE_ZROK = True  #@param {type:"boolean"}
 GRADIO_AUTH = ""  #@param {type:"string"}
 #@markdown `GRADIO_AUTH` = `usuario:clave`. Muy recomendado: la URL de zrok es pública.
 PORT = 7860  #@param {type:"integer"}
+SAVE_OUTPUTS_TO_DRIVE = False  #@param {type:"boolean"}
+DRIVE_FOLDER = "sd-outputs"  #@param {type:"string"}
+#@markdown Con `SAVE_OUTPUTS_TO_DRIVE` las imágenes se copian a *Mi unidad/DRIVE_FOLDER* cada 20 s (el disco de Colab se borra al cerrar). Pedirá permiso para montar Drive.
 EXTRA_ARGS = ""  #@param {type:"string"}
 ZROK_VERSION = ""  #@param {type:"string"}
 
 from sdcolab import launch
+if SAVE_OUTPUTS_TO_DRIVE:
+    from google.colab import drive
+    drive.mount("/content/drive")
+    CFG.outputs_sync_dir = "/content/drive/MyDrive/" + DRIVE_FOLDER.strip().strip("/")
+else:
+    CFG.outputs_sync_dir = ""
 CFG.use_zrok, CFG.gradio_auth, CFG.port = USE_ZROK, GRADIO_AUTH.strip(), int(PORT)
 CFG.extra_args, CFG.zrok_version = EXTRA_ARGS.strip(), ZROK_VERSION.strip()
 launch(CFG)
@@ -151,6 +160,13 @@ launch(CFG)
 C8 = '''#@title (Opcional) Borrar las keys guardadas { display-mode: "form" }
 from sdcolab import forget_keys
 forget_keys()
+'''
+
+
+C9 = '''#@title (Opcional) Descargar todas las imágenes generadas (zip) { display-mode: "form" }
+#@markdown Ejecútala con la celda 7 **detenida** (Colab ejecuta una celda a la vez).
+from sdcolab import download_outputs_zip
+download_outputs_zip(CFG)
 '''
 
 
@@ -167,7 +183,7 @@ nb = {
     "cells": [
         md("# Stable Diffusion · Colab Launcher\nRuntime con **GPU**. Ejecuta en orden: 1 → 2 → 3 → 4/5/6 → 7.\n"
            "Las celdas 4, 5 y 6 se pueden repetir cuando quieras añadir cosas (mientras la 7 no esté corriendo).\nAl terminar la celda 3, torch y las dependencias se instalan en segundo plano; la celda 7 espera a que acaben."),
-        code(C1), code(C2), code(C3), code(C4, False), code(C5, False), code(C6, False), code(C7), code(C8),
+        code(C1), code(C2), code(C3), code(C4, False), code(C5, False), code(C6, False), code(C7), code(C8), code(C9),
     ],
     "metadata": {"accelerator": "GPU", "colab": {"gpuType": "T4", "provenance": []},
                  "kernelspec": {"display_name": "Python 3", "name": "python3"},

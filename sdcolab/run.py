@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import shutil as _shutil
 import socket
 import subprocess
 import threading
@@ -75,6 +76,83 @@ def _download_many(items: list[tuple[str, Entry]], shared: Path, token: str) -> 
             return ins.Result(label, False, brief(exc))
     with ThreadPoolExecutor(max_workers=3) as ex:
         return list(ex.map(one, items))
+
+
+# ---------- salidas: copia a Drive y zip ----------
+def sync_tree(src: Path, dst: Path) -> int:
+    """Copia a dst lo que sea nuevo o distinto en src (no borra nada). Devuelve cuántos archivos copió."""
+    n = 0
+    if not src.is_dir():
+        return 0
+    for f in src.rglob("*"):
+        if not f.is_file():
+            continue
+        out = dst / f.relative_to(src)
+        try:
+            st = f.stat()
+            if out.exists():
+                so = out.stat()
+                if so.st_size == st.st_size and so.st_mtime >= st.st_mtime - 1:
+                    continue
+            out.parent.mkdir(parents=True, exist_ok=True)
+            _shutil.copy2(f, out)
+            n += 1
+        except OSError:
+            continue
+    return n
+
+
+class OutputSync:
+    """Hilo que copia cada 20 s las imágenes generadas a otra carpeta (p. ej. Google Drive)."""
+
+    def __init__(self, src: Path, dst: Path, every: float = 20.0):
+        self.src, self.dst, self.every = src, dst, every
+        self._stop = threading.Event()
+        self._t = threading.Thread(target=self._loop, daemon=True)
+        self.copied = 0
+
+    def start(self) -> None:
+        self.dst.mkdir(parents=True, exist_ok=True)
+        self._t.start()
+
+    def _loop(self) -> None:
+        warned = False
+        while not self._stop.wait(self.every):
+            try:
+                self.copied += sync_tree(self.src, self.dst)
+            except Exception as exc:  # Drive desmontado, cuota llena...
+                if not warned:
+                    say(f"! La copia a {self.dst} falló: {brief(exc)}")
+                    warned = True
+
+    def stop(self) -> None:
+        self._stop.set()
+        try:
+            self.copied += sync_tree(self.src, self.dst)  # última pasada
+        except Exception:
+            pass
+
+
+def make_outputs_zip(outputs: Path, dest_dir: Path, ui: str) -> Path | None:
+    if not outputs.is_dir() or not any(p.is_file() for p in outputs.rglob("*")):
+        return None
+    base = dest_dir / f"outputs-{ui}-{time.strftime('%Y%m%d-%H%M%S')}"
+    return Path(_shutil.make_archive(str(base), "zip", root_dir=outputs))
+
+
+def download_outputs_zip(cfg: Config) -> None:
+    """Empaqueta las imágenes generadas y las descarga al navegador (Colab). Úsalo con la WebUI parada."""
+    ui_dir, _, _ = paths(cfg)
+    z = make_outputs_zip(ui_dir / "outputs", Path(cfg.workdir).parent, cfg.ui)
+    if z is None:
+        say(f"No hay imágenes en {ui_dir / 'outputs'}.")
+        return
+    say(f"Creado {z} ({z.stat().st_size / 1e6:,.1f} MB)")
+    try:
+        from google.colab import files  # type: ignore
+        files.download(str(z))
+    except Exception as exc:
+        say(f"No pude iniciar la descarga automática ({brief(exc)}). Descárgalo desde el panel de archivos: {z}")
 
 
 # ---------- herramientas (celda 1) ----------
@@ -302,6 +380,12 @@ def launch(cfg: Config) -> int:
     if cfg.gradio_auth:
         register_secret(cfg.gradio_auth.split(":", 1)[1])
 
+    sync = None
+    if cfg.outputs_sync_dir:
+        sync = OutputSync(ui_dir / "outputs", Path(cfg.outputs_sync_dir))
+        sync.start()
+        say(f"Copiando las imágenes generadas a {cfg.outputs_sync_dir} (cada 20 s).")
+
     say("\nLanzando WebUI...\n")
     web = subprocess.Popen([str(ins.venv_python(venv)), "launch.py"], cwd=ui_dir, env=env,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -341,6 +425,9 @@ def launch(cfg: Config) -> int:
         for p in (share_proc, web):
             if p and p.poll() is None:
                 p.terminate()
+        if sync:
+            sync.stop()
+            say(f"Copia a Drive finalizada ({sync.copied} archivos copiados).")
 
 
 def run(cfg: Config) -> int:

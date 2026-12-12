@@ -218,6 +218,30 @@ class Pure(unittest.TestCase):
         self.assertTrue(R._NEW_FAMILIES.search("z_image_turbo_bf16.safetensors"))
         self.assertFalse(R._NEW_FAMILIES.search("dreamshaper_8.safetensors"))
 
+    def test_outputs_sync_and_zip(self):
+        import importlib, os, time as _t, zipfile
+        R = importlib.import_module("sdcolab.run")
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            src, dst = t / "outputs", t / "drive"
+            (src / "txt2img-images/2026-12-11").mkdir(parents=True)
+            a = src / "txt2img-images/2026-12-11/00001.png"; a.write_bytes(b"A" * 10)
+            self.assertEqual(R.sync_tree(src, dst), 1)
+            self.assertEqual(R.sync_tree(src, dst), 0)                      # sin cambios no recopia
+            a.write_bytes(b"B" * 20)
+            self.assertEqual(R.sync_tree(src, dst), 1)                      # cambió el tamaño
+            (src / "x.png").write_bytes(b"C")
+            self.assertEqual(R.sync_tree(src, dst), 1)
+            self.assertEqual((dst / "txt2img-images/2026-12-11/00001.png").read_bytes(), b"B" * 20)
+            self.assertEqual(R.sync_tree(t / "no-existe", dst), 0)
+            sy = R.OutputSync(src, t / "d2", every=0.05); sy.start(); _t.sleep(0.3); sy.stop()
+            self.assertTrue((t / "d2/x.png").is_file())
+            z = R.make_outputs_zip(src, t, "neo")
+            self.assertIsNotNone(z)
+            with zipfile.ZipFile(z) as zf:
+                self.assertIn("x.png", zf.namelist())
+            self.assertIsNone(R.make_outputs_zip(t / "vacio", t, "neo"))
+
     def test_link_shared(self):
         with tempfile.TemporaryDirectory() as t:
             root = Path(t)

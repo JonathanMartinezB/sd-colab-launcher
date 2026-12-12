@@ -141,6 +141,7 @@ class Config:
     prewarm: bool = True                # instalar torch/dependencias en segundo plano al instalar la UI
     extra_pip: str = ""                 # paquetes pip extra para el venv, separados por espacio
     adaptive_ui: bool = True            # extensión local: galería grande/adaptable
+    outputs_sync_dir: str = ""          # p. ej. /content/drive/MyDrive/sd-outputs: copia las imágenes generadas
     extensions: tuple[str, ...] = DEFAULT_EXTENSIONS
     extra_extensions: str = ""          # texto: una URL por línea (admite "!git clone URL")
     preinstall_embeddings: bool = True
