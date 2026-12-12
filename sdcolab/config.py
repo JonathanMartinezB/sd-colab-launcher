@@ -67,7 +67,12 @@ SHARED_SUBDIRS: dict[str, str] = {
     "embedding": "embeddings",
     "controlnet": "models/ControlNet",
     "upscaler": "models/ESRGAN",
+    "text_encoder": "models/text_encoder",  # Krea 2, Z-Image, Qwen-Image, Flux.2... (README de Forge Neo)
 }
+
+# Carpetas extra que una UI concreta espera además de las anteriores (kind -> ruta relativa a la UI).
+# Forge Neo "movió la carpeta embeddings dentro de models" (README de Neo); se enlazan ambas.
+UI_EXTRA_LINKS: dict[str, dict[str, str]] = {"neo": {"embedding": "models/embeddings"}}
 
 # Tipo de modelo de la API de Civitai -> clave de SHARED_SUBDIRS (ASSUMED: según docs de la API)
 CIVITAI_TYPES: dict[str, str] = {
@@ -135,6 +140,7 @@ class Config:
     torch_command: str = ""             # vacío = lo que decida el launch.py de la UI
     prewarm: bool = True                # instalar torch/dependencias en segundo plano al instalar la UI
     extra_pip: str = ""                 # paquetes pip extra para el venv, separados por espacio
+    adaptive_ui: bool = True            # extensión local: galería grande/adaptable
     extensions: tuple[str, ...] = DEFAULT_EXTENSIONS
     extra_extensions: str = ""          # texto: una URL por línea (admite "!git clone URL")
     preinstall_embeddings: bool = True
@@ -144,6 +150,7 @@ class Config:
     vaes: str = ""
     controlnets: str = ""
     upscalers: str = ""
+    text_encoders: str = ""
     extra_args: str = ""
     gradio_auth: str = ""               # "usuario:clave" (recomendado con URL pública)
     port: int = 7860

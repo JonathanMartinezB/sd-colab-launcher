@@ -52,6 +52,18 @@ def _repair(shared: Path, token: str) -> None:
             say(f"  {m}")
 
 
+_NEW_FAMILIES = re.compile(r"krea[-_ ]?2|moss|anima|z[-_ ]?image|qwen[-_ ]?image|flux[-_.]?2|klein|wan[-_ ]?2|ernie|lumina|chroma",
+                           re.I)
+
+
+def _warn_unsupported(ui: str, names: list[str]) -> None:
+    """Estas familias solo figuran en el README de Forge Neo; en otras UIs no hay soporte documentado."""
+    hits = [n.split(" (")[0] for n in names if _NEW_FAMILIES.search(n)]
+    if hits and ui != "neo":
+        say(f"\n! {', '.join(hits)} parece(n) de una familia nueva (Krea 2, Moss, Anima, Z-Image, Qwen-Image...). "
+            f"Su soporte solo está documentado en Forge Neo; en '{ui}' probablemente no cargue. Elige 'neo' en la celda 3.")
+
+
 def _download_many(items: list[tuple[str, Entry]], shared: Path, token: str) -> list[ins.Result]:
     """Descargas en paralelo (3 a la vez); conserva el orden del informe."""
     def one(item: tuple[str, Entry]) -> ins.Result:
@@ -194,7 +206,7 @@ def install_ui(cfg: Config) -> None:
     origin = "tuyo" if cfg.python.strip() else ("detectado en la UI" if detected else "por defecto del lanzador")
     say(f"Python {pyver} ({origin})")
     py = ins.make_venv(spec, venv, uv, pyver)
-    ins.link_shared(ui_dir, shared)
+    ins.link_shared(ui_dir, shared, cfg.ui)
     ins.install_pip(uv, py, cfg.extra_pip)
     say(f"\nUI lista en {ui_dir}")
     if cfg.prewarm:
@@ -209,6 +221,8 @@ def install_extensions(cfg: Config) -> None:
         say(f"! línea sin URL ignorada: {line!r}")
     res = ins.install_extensions(ui_dir, cfg.ui, cfg.extensions, tuple(extra), cfg.update)
     res.append(ins.check_builtin_latent(ui_dir, cfg.ui))
+    if cfg.adaptive_ui:
+        res.append(ins.install_adaptive_ui(ui_dir))
     _report("Extensiones", res)
     if cfg.prewarm:
         start_prewarm(cfg, ui_dir, venv, "full")
@@ -236,10 +250,13 @@ def download_models(cfg: Config) -> None:
     _repair(shared, token)
     items: list[tuple[str, Entry]] = []
     for kind, text in (("checkpoint", cfg.checkpoints), ("lora", cfg.loras), ("vae", cfg.vaes),
-                       ("controlnet", cfg.controlnets), ("upscaler", cfg.upscalers)):
+                       ("controlnet", cfg.controlnets), ("upscaler", cfg.upscalers),
+                       ("text_encoder", cfg.text_encoders)):
         items += [(f"{kind}: {e.ref}", e) for e in parse_entries(text, kind)]
     if items:
-        _report("Modelos", _download_many(items, shared, token))
+        results = _download_many(items, shared, token)
+        _report("Modelos", results)
+        _warn_unsupported(cfg.ui, [r.detail for r in results if r.ok])
     else:
         say("Nada que descargar: las listas están vacías.")
     say(prewarm_status())

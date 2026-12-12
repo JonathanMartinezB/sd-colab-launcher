@@ -34,6 +34,24 @@ Listas de modelos: una entrada por línea: URL de página de Civitai, ID de **ve
 
 El Python se **autodetecta** leyendo el "tested with 3.xx" del `modules/launch_utils.py` de la UI clonada; si no lo encuentra, usa la tabla; y puedes forzarlo en la celda 3. (*) = valor de tabla sin verificar.
 
+## Compatibilidad de modelos (según los README de cada UI)
+| familia | Neo | reForge `main` |
+|---|---|---|
+| Z-Image / Z-Image-Turbo | ✔ documentado | no documentado |
+| Krea 2 (Turbo / Raw) y Krea 2 Identity Edit | ✔ documentado | no documentado |
+| Moss-Image (y Moss-Image-Edit) | ✔ documentado | no documentado |
+| Anima 2B / 2.9B / 3.8B | ✔ documentado | no documentado |
+| Qwen-Image(-2.1), Flux.2-Klein, Wan 2.2, Lumina-Image-2.0, Chroma1-HD | ✔ documentado | no documentado |
+| SD 1.5 / SDXL | ✔ | ✔ |
+
+El propio README de reForge recomienda **Forge Neo** para estas familias nuevas y solo documenta repos aparte para Hunyuan-DiT, PixArt-Sigma, SD3 y Stable Cascade. "No documentado" no prueba que falle, pero no hay respaldo: **usa `neo`**. El lanzador avisa si descargas algo con nombre de esas familias en otra UI.
+
+Carpetas (compartidas): checkpoint/DiT → `models/Stable-diffusion`, codificador de texto → `models/text_encoder` (lista *TEXT_ENCODERS* de la celda 5), VAE → `models/VAE`. Para Krea 2, el README de la extensión `sd-forge-krea2` indica DiT + Qwen3-VL (text encoder) + VAE de Qwen-Image. Neo mueve `embeddings` a `models/embeddings`: se enlazan ambas rutas.
+⚠️ Neo declara mínimos de 6 GB VRAM / 16 GB RAM (según copias de su README). Una T4 de Colab tiene VRAM de sobra, pero la RAM del plan gratis puede quedarse corta con modelos grandes (Krea 2 es de 12B): usa variantes fp8.
+
+## Interfaz adaptable
+La casilla *ADAPTIVE_UI* (celda 4) instala la extensión local `colab-adaptive-ui` (`sdcolab/assets/`): CSS que agranda y adapta la galería de salida (rejilla, vista previa, pantallas estrechas) y un JS que abre la vista previa grande al terminar la generación. Los selectores de Gradio **no están verificados** en tu build; si algo no cambia, inspecciona el elemento y ajusta `style.css`.
+
 ## Extensiones
 ReActor (**Codeberg**: el repo salió de GitHub), ADetailer, TagComplete, Civitai Browser+, Ultimate SD Upscale, ControlNet (solo a1111), Tiled Diffusion y Regional Prompter (opcionales).
 

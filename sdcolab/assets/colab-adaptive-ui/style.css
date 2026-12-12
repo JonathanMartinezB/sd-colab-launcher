@@ -1,0 +1,27 @@
+/* colab-adaptive-ui: galería de salida grande y adaptable.
+   Selectores de Gradio 3/4 SIN verificar en tu build: si algo no cambia, inspecciona el elemento
+   (clic derecho > Inspeccionar) y pásame sus clases. */
+#txt2img_gallery, #img2img_gallery, #extras_gallery {
+  min-height: min(70vh, 760px) !important;
+  max-height: none !important;
+}
+/* Rejilla: miniaturas grandes que se adaptan al ancho disponible */
+#txt2img_gallery .grid-container, #img2img_gallery .grid-container, #extras_gallery .grid-container {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)) !important;
+}
+#txt2img_gallery .thumbnail-item, #img2img_gallery .thumbnail-item, #extras_gallery .thumbnail-item {
+  aspect-ratio: auto !important;
+  height: auto !important;
+}
+/* Vista previa grande */
+#txt2img_gallery .preview, #img2img_gallery .preview, #extras_gallery .preview {
+  min-height: min(75vh, 900px) !important;
+}
+#txt2img_gallery .preview img, #img2img_gallery .preview img, #extras_gallery .preview img {
+  max-height: 80vh !important;
+  object-fit: contain !important;
+}
+/* Pantallas estrechas (móvil): columnas apiladas a todo el ancho */
+@media (max-width: 900px) {
+  #txt2img_results, #img2img_results, #extras_results { min-width: 100% !important; }
+}

@@ -9,7 +9,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from .config import EMBEDDINGS, EXTENSIONS, FORGE_FAMILY, SHARED_SUBDIRS, Config, UISpec
+from .config import EMBEDDINGS, EXTENSIONS, FORGE_FAMILY, SHARED_SUBDIRS, UI_EXTRA_LINKS, Config, UISpec
 from .downloader import Entry, download_entry
 from .util import CommandError, brief, run, say
 
@@ -158,11 +158,13 @@ def install_pip(uv: str, py: Path, packages: str) -> None:
         run([uv, "pip", "install", "--python", str(py), *pkgs], env=uv_env())
 
 
-def link_shared(ui_dir: Path, shared: Path) -> None:
-    for rel in SHARED_SUBDIRS.values():
-        target_shared = shared / rel
+def link_shared(ui_dir: Path, shared: Path, ui_key: str = "") -> None:
+    links = [(rel, rel) for rel in SHARED_SUBDIRS.values()]            # (carpeta compartida, ruta en la UI)
+    links += [(SHARED_SUBDIRS[k], rel) for k, rel in UI_EXTRA_LINKS.get(ui_key, {}).items()]
+    for shared_rel, ui_rel in links:
+        target_shared = shared / shared_rel
         target_shared.mkdir(parents=True, exist_ok=True)
-        link = ui_dir / rel
+        link = ui_dir / ui_rel
         if link.is_symlink():
             if link.resolve() == target_shared.resolve():
                 continue
@@ -178,6 +180,17 @@ def link_shared(ui_dir: Path, shared: Path) -> None:
             raise RuntimeError(f"{link} existe y no es carpeta")
         link.parent.mkdir(parents=True, exist_ok=True)
         link.symlink_to(target_shared, target_is_directory=True)
+
+
+def install_adaptive_ui(ui_dir: Path) -> Result:
+    """Copia la extensión local colab-adaptive-ui (style.css + javascript/) a extensions/."""
+    src = Path(__file__).parent / "assets" / "colab-adaptive-ui"
+    dst = ui_dir / "extensions" / "colab-adaptive-ui"
+    try:
+        shutil.copytree(src, dst, dirs_exist_ok=True)
+    except OSError as exc:
+        return Result("adaptive_ui", False, f"no pude copiar la extensión: {exc}")
+    return Result("adaptive_ui", True, "galería grande/adaptable instalada (CSS/JS sin verificar en tu build)")
 
 
 def install_extensions(ui_dir: Path, ui_key: str, names: tuple[str, ...],

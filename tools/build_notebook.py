@@ -37,6 +37,7 @@ set_keys(civitai=CIVITAI_API_KEY, zrok=ZROK_TOKEN)
 
 C3 = '''#@title 3 · Instalar WebUI { display-mode: "form" }
 UI = "reforge"  #@param ["a1111", "reforge", "forge", "classic", "neo"]
+#@markdown Krea 2, Moss-Image, Anima, Z-Image(-Turbo), Qwen-Image, Flux.2-Klein... → elige **neo** (solo Neo los documenta).
 REF = ""  #@param {type:"string"}
 #@markdown `REF`: rama, tag o commit. Vacío = lo último.
 PYTHON_VERSION = ""  #@param {type:"string"}
@@ -65,6 +66,8 @@ ULTIMATE_UPSCALE = True  #@param {type:"boolean"}
 CONTROLNET = True  #@param {type:"boolean"}
 TILED_DIFFUSION = False  #@param {type:"boolean"}
 REGIONAL_PROMPTER = False  #@param {type:"boolean"}
+ADAPTIVE_UI = True  #@param {type:"boolean"}
+# ADAPTIVE_UI: galería de salida grande y adaptable (CSS/JS local, sin verificar en cada build).
 # ControlNet solo se instala en a1111 (Forge/reForge lo traen integrado).
 # Latent Modifier NO se instala: viene integrado en reForge (acordeón 'Classic UNet Tweaks') y en Forge.
 # Regional Prompter solo se instala en a1111 (falla en reForge).
@@ -80,6 +83,7 @@ _on = {"reactor": REACTOR, "adetailer": ADETAILER,
        "controlnet": CONTROLNET, "tiled_diffusion": TILED_DIFFUSION, "regional_prompter": REGIONAL_PROMPTER}
 CFG.extensions = tuple(k for k, v in _on.items() if v)
 CFG.extra_extensions = EXTRA_EXTENSIONS
+CFG.adaptive_ui = ADAPTIVE_UI
 install_extensions(CFG)
 '''
 
@@ -104,10 +108,15 @@ CONTROLNETS = """
 UPSCALERS = """
 
 """
+# Modelos nuevos (Krea 2, Z-Image, Qwen-Image...) suelen traer el codificador de texto aparte:
+TEXT_ENCODERS = """
+
+"""
 
 from sdcolab import download_models
 CFG.checkpoints, CFG.loras, CFG.vaes = CHECKPOINTS, LORAS, VAES
 CFG.controlnets, CFG.upscalers = CONTROLNETS, UPSCALERS
+CFG.text_encoders = TEXT_ENCODERS
 download_models(CFG)
 '''
 

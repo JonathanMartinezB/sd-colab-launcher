@@ -195,6 +195,29 @@ class Pure(unittest.TestCase):
             self.assertEqual(sniff_extension(ck / "ok.safetensors"), ".safetensors")
             self.assertEqual(sniff_extension(em / "999.pt", "checkpoint"), ".ckpt")
 
+    def test_neo_links_text_encoder_and_adaptive(self):
+        import importlib
+        R = importlib.import_module("sdcolab.run")
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            ui, shared = root / "ui", root / "shared"
+            ui.mkdir()
+            ins.link_shared(ui, shared, "neo")
+            self.assertTrue((ui / "models/text_encoder").is_symlink())
+            self.assertTrue((ui / "models/embeddings").is_symlink())   # Neo: embeddings dentro de models
+            self.assertTrue((ui / "embeddings").is_symlink())
+            self.assertEqual((ui / "models/embeddings").resolve(), (shared / "embeddings").resolve())
+            r = ins.install_adaptive_ui(ui)
+            self.assertTrue(r.ok)
+            self.assertTrue((ui / "extensions/colab-adaptive-ui/style.css").is_file())
+            self.assertTrue((ui / "extensions/colab-adaptive-ui/javascript/adaptive_gallery.js").is_file())
+        self.assertEqual(parse_entries("12", "text_encoder")[0].kind, "text_encoder")
+        self.assertIn("text_encoder", UIS and __import__("sdcolab.config", fromlist=["x"]).SHARED_SUBDIRS)
+        self.assertTrue(R._NEW_FAMILIES.search("krea2_turbo_fp8_scaled.safetensors"))
+        self.assertTrue(R._NEW_FAMILIES.search("Moss-Image.safetensors"))
+        self.assertTrue(R._NEW_FAMILIES.search("z_image_turbo_bf16.safetensors"))
+        self.assertFalse(R._NEW_FAMILIES.search("dreamshaper_8.safetensors"))
+
     def test_link_shared(self):
         with tempfile.TemporaryDirectory() as t:
             root = Path(t)
