@@ -1,13 +1,16 @@
-/* colab-adaptive-ui — galería grande, columna de resultados ancha y barra de descarga.
-   Pensado para Gradio 4.40 (Forge Neo). Los selectores NO están verificados en tu build: si algo no cambia,
-   inspecciona el elemento (clic derecho > Inspeccionar) y ajusta este archivo. */
+/* colab-adaptive-ui — UNA imagen grande a la vez + tira de miniaturas pequeña + barra de descarga.
+   Pensado para Gradio 4.40 (Forge Neo). Estructura asumida de la galería (sin verificar en tu build):
+     .preview > button.media-button > img            (imagen grande)
+     .preview > .thumbnails > button.thumbnail-small (tira)
+     .grid-container > button.thumbnail-lg           (rejilla, sin imagen seleccionada)
+   Si algo no cambia: clic derecho > Inspeccionar y ajusta los selectores. */
 
 /* 1) Columna de resultados más ancha (la de ajustes cede espacio) */
 #txt2img_settings, #img2img_settings { flex: 1 1 0 !important; min-width: 340px !important; }
 #txt2img_results, #img2img_results   { flex: 2 1 0 !important; min-width: 0 !important; }
 
-/* 2) La galería ocupa alto de pantalla. La vista previa se dibuja DENTRO de este contenedor,
-      así que al crecer el contenedor crece la imagen. Se anula el tope de Gradio (.fixed-height: max-height 55vh). */
+/* 2) La galería ocupa alto de pantalla (la vista previa se dibuja DENTRO de este contenedor) y se
+      anula el tope de Gradio (.fixed-height: max-height 55vh). */
 :is(#txt2img_gallery, #img2img_gallery, #extras_gallery) {
   min-height: 78vh !important;
   max-height: none !important;
@@ -16,18 +19,32 @@
   min-height: 78vh !important;
   max-height: none !important;
 }
+
+/* 3) Imagen grande: SOLO la imagen principal (no la tira de miniaturas) */
 :is(#txt2img_gallery, #img2img_gallery, #extras_gallery) .preview { max-height: none !important; }
-:is(#txt2img_gallery, #img2img_gallery, #extras_gallery) .preview img {
+:is(#txt2img_gallery, #img2img_gallery, #extras_gallery) .preview :is(.media-button, .image-container) img {
   width: 100% !important; height: 100% !important; max-height: none !important; object-fit: contain !important;
 }
 
-/* 3) Rejilla (sin imagen seleccionada): miniaturas grandes y adaptables */
-:is(#txt2img_gallery, #img2img_gallery, #extras_gallery) .grid-container {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)) !important;
+/* 4) Tira de miniaturas: pequeña, en una fila, con scroll horizontal (revierte cualquier agrandado) */
+:is(#txt2img_gallery, #img2img_gallery, #extras_gallery) .preview .thumbnails {
+  display: flex !important; flex-direction: row !important; flex-wrap: nowrap !important;
+  overflow-x: auto !important; overflow-y: hidden !important; max-height: 96px !important; flex: none !important;
 }
-:is(#txt2img_gallery, #img2img_gallery, #extras_gallery) .thumbnail-item { aspect-ratio: auto !important; height: auto !important; }
+:is(#txt2img_gallery, #img2img_gallery, #extras_gallery) .preview .thumbnails :is(.thumbnail-item, .thumbnail-small) {
+  flex: none !important; width: 72px !important; height: 72px !important; aspect-ratio: 1 / 1 !important;
+}
+:is(#txt2img_gallery, #img2img_gallery, #extras_gallery) .preview .thumbnails img {
+  width: 100% !important; height: 100% !important; object-fit: cover !important;
+}
+:is(#txt2img_gallery, #img2img_gallery, #extras_gallery) .preview .thumbnails .selected { outline: 2px solid var(--color-accent, #ff9800); }
 
-/* 4) Barra de botones (la crea adaptive_gallery.js) */
+/* 5) Rejilla (cuando no hay imagen seleccionada): miniaturas pequeñas, varias columnas */
+:is(#txt2img_gallery, #img2img_gallery, #extras_gallery) .grid-container {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)) !important;
+}
+
+/* 6) Barra de botones (la crea adaptive_gallery.js) */
 .cad-toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; align-items: center; }
 .cad-toolbar button {
   padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 0.9em;
@@ -38,10 +55,10 @@
 .cad-toolbar button:hover { filter: brightness(1.2); }
 .cad-toolbar .cad-msg { font-size: 0.85em; opacity: 0.8; }
 
-/* 5) Pantalla completa: la galería usa todo el alto */
+/* 7) Pantalla completa */
 :is(#txt2img_gallery, #img2img_gallery, #extras_gallery):fullscreen { min-height: 100vh !important; background: var(--background-fill-primary, #111); }
 
-/* 6) Móvil / ventana estrecha */
+/* 8) Móvil / ventana estrecha */
 @media (max-width: 900px) {
   #txt2img_results, #img2img_results { min-width: 100% !important; }
   :is(#txt2img_gallery, #img2img_gallery, #extras_gallery),

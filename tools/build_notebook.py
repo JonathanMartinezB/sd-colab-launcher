@@ -48,12 +48,15 @@ EXTRA_PIP = ""  #@param {type:"string"}
 #@markdown Paquetes pip extra para el venv, separados por espacio.
 UPDATE_IF_INSTALLED = True  #@param {type:"boolean"}
 PREWARM = True  #@param {type:"boolean"}
+SAVE_OUTPUTS_TO_DRIVE = False  #@param {type:"boolean"}
+#@markdown `SAVE_OUTPUTS_TO_DRIVE`: guarda `outputs/` en tu Drive (`MyDrive/sd-outputs/<ui>`). Pide autorizar el acceso.
 #@markdown `PREWARM`: instala torch y dependencias **en segundo plano** mientras sigues con las celdas 4-6.
 
 from sdcolab import install_ui
 CFG.ui, CFG.ref, CFG.python = UI, REF.strip(), PYTHON_VERSION.strip()
 CFG.torch_command, CFG.extra_pip, CFG.update = TORCH_COMMAND.strip(), EXTRA_PIP.strip(), UPDATE_IF_INSTALLED
 CFG.prewarm = PREWARM
+CFG.drive_outputs = SAVE_OUTPUTS_TO_DRIVE
 install_ui(CFG)
 '''
 
@@ -66,7 +69,11 @@ ULTIMATE_UPSCALE = True  #@param {type:"boolean"}
 CONTROLNET = True  #@param {type:"boolean"}
 TILED_DIFFUSION = False  #@param {type:"boolean"}
 REGIONAL_PROMPTER = False  #@param {type:"boolean"}
+INFINITE_IMAGE_BROWSING = True  #@param {type:"boolean"}
+LOBE_THEME_NEO = False  #@param {type:"boolean"}
 ADAPTIVE_UI = True  #@param {type:"boolean"}
+GALLERY_HEIGHT = "80vh"  #@param {type:"string"}
+#@markdown `GALLERY_HEIGHT`: opción nativa de Forge (CSS válido: `80vh`, `900px`). Vacío = no tocar.
 # ADAPTIVE_UI: galería de salida grande y adaptable (CSS/JS local, sin verificar en cada build).
 # ControlNet solo se instala en a1111 (Forge/reForge lo traen integrado).
 # Latent Modifier NO se instala: viene integrado en reForge (acordeón 'Classic UNet Tweaks') y en Forge.
@@ -80,10 +87,11 @@ EXTRA_EXTENSIONS = """
 from sdcolab import install_extensions
 _on = {"reactor": REACTOR, "adetailer": ADETAILER,
        "tagcomplete": TAGCOMPLETE, "civitai_browser": CIVITAI_BROWSER, "ultimate_upscale": ULTIMATE_UPSCALE,
-       "controlnet": CONTROLNET, "tiled_diffusion": TILED_DIFFUSION, "regional_prompter": REGIONAL_PROMPTER}
+       "controlnet": CONTROLNET, "tiled_diffusion": TILED_DIFFUSION, "regional_prompter": REGIONAL_PROMPTER,
+       "infinite_image_browsing": INFINITE_IMAGE_BROWSING, "lobe_theme_neo": LOBE_THEME_NEO}
 CFG.extensions = tuple(k for k, v in _on.items() if v)
 CFG.extra_extensions = EXTRA_EXTENSIONS
-CFG.adaptive_ui = ADAPTIVE_UI
+CFG.adaptive_ui, CFG.gallery_height = ADAPTIVE_UI, GALLERY_HEIGHT.strip()
 install_extensions(CFG)
 '''
 

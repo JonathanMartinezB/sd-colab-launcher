@@ -202,7 +202,7 @@ def install_extensions(ui_dir: Path, ui_key: str, names: tuple[str, ...],
         if spec.only_for and ui_key not in spec.only_for:
             results.append(Result(n, True, f"omitida: solo para {', '.join(spec.only_for)}"))
             continue
-        jobs.append((n, spec.url))
+        jobs.append((n, spec.url_for(ui_key)))
     jobs += [(repo_name(u), u) for u in extra_urls if u.strip()]
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     for label, url in jobs:
@@ -310,3 +310,44 @@ def ensure_reactor_deps(uv: str, py: Path, ui_dir: Path) -> Result | None:
     if _reactor_ok(st):
         return Result("reactor deps", True, f"onnx {_REACTOR_ONNX} + insightface {_REACTOR_INSIGHTFACE} instalados")
     return Result("reactor deps", False, f"estado final: {st}")
+
+
+def apply_gallery_settings(ui_dir: Path, height: str) -> Result:
+    """Escribe 'gallery_height' (Settings > User interface > Gallery height de Forge) en config.json.
+    Respeta un valor que ya hayas puesto tú. Hay que hacerlo con la UI parada (si no, la UI lo sobrescribe)."""
+    f = ui_dir / "config.json"
+    data: dict = {}
+    if f.is_file():
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return Result("gallery_height", False, "config.json ilegible; no lo toco")
+    current = data.get("gallery_height")
+    if current:
+        return Result("gallery_height", True, f"ya tenías '{current}'; lo respeto")
+    data["gallery_height"] = height
+    try:
+        f.write_text(json.dumps(data, indent=4, ensure_ascii=False), encoding="utf-8")
+    except OSError as exc:
+        return Result("gallery_height", False, f"no pude escribir config.json: {exc}")
+    return Result("gallery_height", True, f"'{height}' (opción nativa de Forge; si tu build no la tiene, se ignora)")
+
+
+def link_outputs(ui_dir: Path, dest: Path) -> Result:
+    """outputs/ de la UI -> carpeta destino (p. ej. Google Drive); mueve lo que ya hubiera."""
+    link = ui_dir / "outputs"
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        if link.is_symlink():
+            if link.resolve() == dest.resolve():
+                return Result("outputs", True, f"ya enlazado -> {dest}")
+            link.unlink()
+        elif link.is_dir():
+            for child in link.iterdir():
+                if not (dest / child.name).exists():
+                    shutil.move(str(child), str(dest / child.name))
+            shutil.rmtree(link)
+        link.symlink_to(dest, target_is_directory=True)
+    except OSError as exc:
+        return Result("outputs", False, str(exc))
+    return Result("outputs", True, f"outputs/ -> {dest}")

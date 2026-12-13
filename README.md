@@ -49,14 +49,20 @@ El propio README de reForge recomienda **Forge Neo** para estas familias nuevas 
 Carpetas (compartidas): checkpoint/DiT → `models/Stable-diffusion`, codificador de texto → `models/text_encoder` (lista *TEXT_ENCODERS* de la celda 5), VAE → `models/VAE`. Para Krea 2, el README de la extensión `sd-forge-krea2` indica DiT + Qwen3-VL (text encoder) + VAE de Qwen-Image. Neo mueve `embeddings` a `models/embeddings`: se enlazan ambas rutas.
 ⚠️ Neo declara mínimos de 6 GB VRAM / 16 GB RAM (según copias de su README). Una T4 de Colab tiene VRAM de sobra, pero la RAM del plan gratis puede quedarse corta con modelos grandes (Krea 2 es de 12B): usa variantes fp8.
 
-## Interfaz adaptable (casilla *ADAPTIVE_UI*, celda 4)
-Instala la extensión local `colab-adaptive-ui` (`sdcolab/assets/`):
-- **Barra sobre la galería** (txt2img, img2img, extras): **⬇ Descargar** (la imagen que ves, con su nombre real y metadatos PNG), **⛶ Ampliar** y **⬇ Todas**. No depende de las clases de Gradio: localiza las imágenes por sí misma.
-- **Visor a pantalla completa**: zoom con rueda o pellizco (hacia el cursor), arrastrar para mover, doble clic 2.5×, `←`/`→` entre imágenes, `+`/`-`/`0`, `D` descarga, `Esc` cierra. También se abre con doble clic sobre cualquier imagen de la galería.
-- Abre la vista previa grande al terminar de generar, y CSS que agranda la galería y apila columnas en pantallas estrechas (esto último usa selectores de Gradio sin verificar).
+## Interfaz adaptable
+La casilla *ADAPTIVE_UI* (celda 4) instala la extensión local `colab-adaptive-ui` (`sdcolab/assets/`) y *GALLERY_HEIGHT* escribe la opción nativa de Forge `gallery_height` (por defecto `80vh`) en `config.json`:
+- **Una imagen grande a la vez**: al terminar de generar se abre la primera imagen del lote en vista previa grande; las demás quedan en una tira pequeña. Cambias con ◀ ▶, las flechas del teclado (cursor sobre la galería) o las miniaturas. Si vuelves a la rejilla, las miniaturas son pequeñas (varias columnas), no gigantes.
+- **Barra bajo la galería**: ⬇ Descargar (imagen mostrada), ⬇ Todas (una a una; el navegador puede pedir permiso), ⛶ Pantalla completa, ↗ Abrir (en móvil, mantén pulsado para guardar).
+- **Columna de resultados más ancha** y alto de pantalla para la galería; en móvil las columnas se apilan.
+- **Outputs en Drive** (opcional, celda 3, *SAVE_OUTPUTS_TO_DRIVE*): `outputs/` → `MyDrive/sd-outputs/<ui>`.
 
-## Guardar las imágenes
-El disco de Colab se borra al cerrar. En la celda 7, *SAVE_OUTPUTS_TO_DRIVE* monta Drive y copia las imágenes nuevas a *Mi unidad/sd-outputs* cada 20 s (no se enlaza la carpeta `outputs` para no romper las rutas permitidas de Gradio). La celda opcional 9 crea un zip de todas las imágenes y lo descarga (con la celda 7 detenida).
+Corrección de la versión anterior: la regla de "imagen grande" (`.preview img`) también agrandaba las miniaturas de la tira y las apilaba. Ahora solo afecta a la imagen principal y la tira se fija a 72 px.
+Verificado: el JS contra una maqueta del DOM de Gradio 4.40 (11 comprobaciones, `tests/js/gallery.test.js`, necesita `npm i jsdom`). **No verificado**: el CSS ni los selectores reales de tu build (no hay navegador aquí). Si algo no cambia, clic derecho → Inspeccionar y pásame las clases.
+
+Extensiones/temas relacionados (se instalan según la UI):
+- **Infinite Image Browsing** (por defecto): explorador de imágenes con descarga por lotes. En Neo se usa el fork `Dusky-dev/infinite-image-browsing-xl` (declara pruebas en Neo; instala `pillow-jxl-plugin`).
+- **sd-civitai-browser-neo** en Neo (solo Gradio 4) en lugar de Civitai Browser+.
+- **Lobe Theme Neo** (opcional, solo Neo): tema adaptado a Gradio 4. Tercero, sin verificar aquí; el Lobe original tiene fallos de layout en Neo según otros usuarios.
 
 ## Extensiones
 ReActor (**Codeberg**: el repo salió de GitHub), ADetailer, TagComplete, Civitai Browser+, Ultimate SD Upscale, ControlNet (solo a1111), Tiled Diffusion y Regional Prompter (opcionales).

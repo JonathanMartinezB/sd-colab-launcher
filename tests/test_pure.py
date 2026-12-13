@@ -242,6 +242,34 @@ class Pure(unittest.TestCase):
                 self.assertIn("x.png", zf.namelist())
             self.assertIsNone(R.make_outputs_zip(t / "vacio", t, "neo"))
 
+    def test_gallery_settings_and_outputs(self):
+        import json as _json
+        from sdcolab.config import EXTENSIONS
+        with tempfile.TemporaryDirectory() as t:
+            ui = Path(t) / "ui"; ui.mkdir()
+            self.assertTrue(ins.apply_gallery_settings(ui, "80vh").ok)
+            self.assertEqual(_json.loads((ui / "config.json").read_text())["gallery_height"], "80vh")
+            (ui / "config.json").write_text(_json.dumps({"gallery_height": "", "otro": 1}))
+            ins.apply_gallery_settings(ui, "75vh")
+            d = _json.loads((ui / "config.json").read_text())
+            self.assertEqual((d["gallery_height"], d["otro"]), ("75vh", 1))
+            self.assertIn("respeto", ins.apply_gallery_settings(ui, "10vh").detail)
+            self.assertEqual(_json.loads((ui / "config.json").read_text())["gallery_height"], "75vh")
+            (ui / "config.json").write_text("{roto")
+            self.assertFalse(ins.apply_gallery_settings(ui, "80vh").ok)
+            (ui / "outputs").mkdir(); (ui / "outputs" / "a.png").write_text("x")
+            dest = Path(t) / "drive" / "reforge"
+            self.assertTrue(ins.link_outputs(ui, dest).ok)
+            self.assertTrue((dest / "a.png").is_file())
+            self.assertTrue((ui / "outputs").is_symlink())
+            self.assertTrue(ins.link_outputs(ui, dest).ok)  # idempotente
+        self.assertIn("neo-infinite", "neo-infinite") 
+        self.assertIn("Dusky-dev", EXTENSIONS["infinite_image_browsing"].url_for("neo"))
+        self.assertIn("zanllp", EXTENSIONS["infinite_image_browsing"].url_for("reforge"))
+        self.assertIn("sd-civitai-browser-neo", EXTENSIONS["civitai_browser"].url_for("neo"))
+        self.assertIn("BlafKing", EXTENSIONS["civitai_browser"].url_for("a1111"))
+        self.assertEqual(EXTENSIONS["lobe_theme_neo"].only_for, ("neo",))
+
     def test_link_shared(self):
         with tempfile.TemporaryDirectory() as t:
             root = Path(t)

@@ -270,6 +270,16 @@ def wait_prewarm() -> None:
 
 
 # ---------- etapas ----------
+def _drive_outputs(cfg: Config, ui_dir: Path) -> None:
+    try:
+        from google.colab import drive  # type: ignore
+        drive.mount("/content/drive")
+    except Exception as exc:
+        say(f"  ✘ No pude montar Google Drive ({brief(exc)}); las imágenes quedarán solo en el runtime.")
+        return
+    _report("Outputs en Drive", [ins.link_outputs(ui_dir, Path("/content/drive/MyDrive/sd-outputs") / cfg.ui)])
+
+
 def install_ui(cfg: Config) -> None:
     cfg.validate()
     spec = UIS[cfg.ui]
@@ -286,6 +296,8 @@ def install_ui(cfg: Config) -> None:
     py = ins.make_venv(spec, venv, uv, pyver)
     ins.link_shared(ui_dir, shared, cfg.ui)
     ins.install_pip(uv, py, cfg.extra_pip)
+    if cfg.drive_outputs:
+        _drive_outputs(cfg, ui_dir)
     say(f"\nUI lista en {ui_dir}")
     if cfg.prewarm:
         start_prewarm(cfg, ui_dir, venv)
@@ -301,6 +313,8 @@ def install_extensions(cfg: Config) -> None:
     res.append(ins.check_builtin_latent(ui_dir, cfg.ui))
     if cfg.adaptive_ui:
         res.append(ins.install_adaptive_ui(ui_dir))
+    if cfg.gallery_height.strip():
+        res.append(ins.apply_gallery_settings(ui_dir, cfg.gallery_height.strip()))
     _report("Extensiones", res)
     if cfg.prewarm:
         start_prewarm(cfg, ui_dir, venv, "full")

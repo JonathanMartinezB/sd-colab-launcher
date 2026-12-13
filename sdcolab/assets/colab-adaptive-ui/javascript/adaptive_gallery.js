@@ -8,9 +8,29 @@
   const app = () => (typeof gradioApp === "function" ? gradioApp() : document);
 
   function currentImg(root) {
-    return root.querySelector(".preview img") ||
+    return root.querySelector(".preview .media-button img, .preview .image-container img") ||
+           root.querySelector(".preview img") ||
            root.querySelector("button.thumbnail-item img, .thumbnail-item img") ||
            root.querySelector("img");
+  }
+
+  // Miniaturas de la tira (modo vista previa) o de la rejilla
+  function thumbs(root) {
+    const strip = root.querySelectorAll(".preview .thumbnails .thumbnail-item, .preview .thumbnails button");
+    return Array.from(strip.length ? strip : root.querySelectorAll(".grid-container .thumbnail-item, .grid-container button"));
+  }
+
+  // Muestra la imagen anterior (-1) o siguiente (+1) del lote, en bucle
+  function step(root, dir) {
+    const list = thumbs(root);
+    if (list.length < 2) return false;
+    let cur = list.findIndex(function (t) { return t.classList.contains("selected"); });
+    if (cur < 0) {
+      const src = (currentImg(root) || {}).src;
+      cur = list.findIndex(function (t) { const i = t.querySelector("img"); return i && i.src === src; });
+    }
+    list[(Math.max(cur, 0) + dir + list.length) % list.length].click();
+    return true;
   }
 
   function allImgs(root) {
@@ -61,6 +81,8 @@
       bar.appendChild(b);
     }
 
+    btn("◀", "Imagen anterior (también con la flecha izquierda)", async function () { step(root, -1); });
+    btn("▶", "Imagen siguiente (también con la flecha derecha)", async function () { step(root, 1); });
     btn("⬇ Descargar", "Descarga la imagen mostrada", async function () {
       const img = currentImg(root);
       if (!img || !img.src) { say("No hay imagen todavía."); return; }
@@ -133,5 +155,28 @@
     });
   }
 
-  setInterval(function () { ensureToolbars(); watchGalleries(); }, 1500);
+  // Flechas ← → cambian de imagen cuando el cursor está sobre la galería (y no se escribe en un campo)
+  let hover = null;
+  document.addEventListener("mouseover", function (e) {
+    const g = e.target && e.target.closest ? e.target.closest("#txt2img_gallery, #img2img_gallery, #extras_gallery") : null;
+    hover = g || null;
+  });
+  document.addEventListener("keydown", function (e) {
+    if (!hover || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    const tag = (document.activeElement && document.activeElement.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select") return;
+    if (step(hover, e.key === "ArrowRight" ? 1 : -1)) e.preventDefault();
+  });
+
+  // Además del observador, un sondeo ligero: cubre el caso en que el lote termina SIN más cambios en el DOM
+  // (el botón "Interrupt" se oculta después de la última mutación).
+  function pollOpen() {
+    const scope = app();
+    TABS.forEach(function (tab) {
+      const root = scope.querySelector("#" + tab + "_gallery");
+      if (root) openFirst(tab, root);
+    });
+  }
+
+  setInterval(function () { ensureToolbars(); watchGalleries(); pollOpen(); }, 1500);
 })();
