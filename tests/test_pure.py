@@ -270,6 +270,86 @@ class Pure(unittest.TestCase):
         self.assertIn("BlafKing", EXTENSIONS["civitai_browser"].url_for("a1111"))
         self.assertEqual(EXTENSIONS["lobe_theme_neo"].only_for, ("neo",))
 
+    def test_adaptive_layout_modes_and_theme(self):
+        import json as _json
+        from sdcolab.config import EXTENSIONS
+        with tempfile.TemporaryDirectory() as t:
+            ui = Path(t) / "ui"; ui.mkdir()
+            ins.install_adaptive_ui(ui, layout=True)
+            css = (ui / "extensions/colab-adaptive-ui/style.css").read_text()
+            self.assertNotIn("@layout", css)
+            self.assertIn("cad-splitter", css)
+            self.assertIn('"layout": true', (ui / "extensions/colab-adaptive-ui/javascript/cad_config.js").read_text())
+            ins.install_adaptive_ui(ui, layout=False)
+            css = (ui / "extensions/colab-adaptive-ui/style.css").read_text()
+            self.assertNotIn("cad-splitter", css)           # sin divisor
+            self.assertNotIn("min-height: 78vh", css)       # sin reglas de altura
+            self.assertIn(".cad-toolbar", css)              # la barra de botones se conserva
+            self.assertIn(".thumbnails", css)               # y la corrección de la tira
+            self.assertIn('"layout": false', (ui / "extensions/colab-adaptive-ui/javascript/cad_config.js").read_text())
+            self.assertTrue(ins.apply_theme_setting(ui, "gradio/soft").ok)
+            self.assertEqual(_json.loads((ui / "config.json").read_text())["gradio_theme"], "gradio/soft")
+        self.assertEqual(EXTENSIONS["forge_neo_theme"].only_for, ("neo",))
+
+    def test_content_tags_and_wildcards(self):
+        import json as _json, zipfile
+        from sdcolab import content as C
+        # nombre y validación del CSV
+        self.assertEqual(C.safe_csv_name("", "https://files.catbox.moe/xx6vpd.csv"), "xx6vpd.csv")
+        self.assertEqual(C.safe_csv_name("mis tags!", ""), "mis_tags.csv")
+        self.assertEqual(C.safe_csv_name("danbooru.csv"), "mis_danbooru.csv")     # no pisar el que trae la extensión
+        self.assertTrue(C.is_gdrive("https://drive.google.com/file/d/ABC/view?usp=drive_link"))
+        self.assertFalse(C.is_gdrive("https://files.catbox.moe/x.csv"))
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t); ui = t / "ui"
+            tags = ui / "extensions" / C.TAGCOMPLETE_DIR / "tags"; tags.mkdir(parents=True)
+            (tags / "colors.json").write_text(_json.dumps({"danbooru": {"0": ["blue", "navy"]}}))
+            good = t / "g.csv"
+            good.write_bytes("\ufeff1girl,0,4114588,\"1girls,sole_female\"\nsolo,0,3000000,\nsmile,0,2000000,\n".encode("utf-8"))
+            r = C.install_tag_csv(ui, good, "", "https://files.catbox.moe/xx6vpd.csv")
+            self.assertTrue(r.ok, r.detail)
+            self.assertFalse((tags / "xx6vpd.csv").read_bytes().startswith(b"\xef\xbb\xbf"))   # BOM quitado
+            self.assertEqual(_json.loads((ui / "config.json").read_text())["tac_tagFile"], "xx6vpd.csv")
+            self.assertIn("xx6vpd", _json.loads((tags / "colors.json").read_text()))
+            bad = t / "b.csv"; bad.write_text("<html>caducado</html>")
+            self.assertFalse(C.install_tag_csv(ui, bad, "x", "").ok)
+            odd = t / "o.csv"; odd.write_text("uno,dos,tres\ncuatro,cinco,seis\n")
+            r2 = C.install_tag_csv(ui, odd, "odd", "")
+            self.assertTrue(r2.ok); self.assertIn("avisos", r2.detail)
+            self.assertFalse(C.install_tag_csv(t / "sin_ext", good, "", "").ok)           # TagComplete ausente
+            # zip de wildcards: envoltorio 'wildcards/', basura, subcarpetas, rutas con backslash
+            z = t / "w.zip"
+            with zipfile.ZipFile(z, "w") as zf:
+                zf.writestr("wildcards/colores.txt", "rojo\nazul\n")
+                zf.writestr("wildcards/ropa/camisas.txt", "a\nb\n")
+                zf.writestr("wildcards\\ropa\\pantalones.txt", "c\n")
+                zf.writestr("wildcards/readme.md", "x")
+                zf.writestr("__MACOSX/._colores.txt", "basura")
+                zf.writestr("wildcards/.DS_Store", "basura")
+            ext = ui / "extensions" / C.WILDCARDS_EXT_DIR; ext.mkdir(parents=True)
+            r3 = C.install_wildcards_zip(ui, z)
+            self.assertTrue(r3.ok, r3.detail)
+            wc = ext / "wildcards"
+            self.assertTrue((wc / "colores.txt").is_file())                    # aplanado: sin wildcards/wildcards
+            self.assertTrue((wc / "ropa" / "camisas.txt").is_file())
+            self.assertTrue((wc / "ropa" / "pantalones.txt").is_file())        # backslash normalizado
+            self.assertFalse((wc / "wildcards").exists())
+            self.assertFalse(any(p.name in (".DS_Store",) or "MACOSX" in str(p) for p in wc.rglob("*")))
+            self.assertIn("3 archivos .txt", r3.detail)
+            # zip-slip
+            evil = t / "evil.zip"
+            with zipfile.ZipFile(evil, "w") as zf:
+                zf.writestr("../../fuera.txt", "x")
+            r4 = C.install_wildcards_zip(ui, evil)
+            self.assertFalse(r4.ok); self.assertIn("peligrosa", r4.detail)
+            self.assertFalse((t / "fuera.txt").exists() or (ui / "fuera.txt").exists())
+            # no es zip / sin .txt
+            self.assertFalse(C.install_wildcards_zip(ui, bad).ok)
+            empty = t / "e.zip"
+            with zipfile.ZipFile(empty, "w") as zf:
+                zf.writestr("a.png", "x")
+            self.assertIn("no contiene", C.install_wildcards_zip(ui, empty).detail)
+
     def test_link_shared(self):
         with tempfile.TemporaryDirectory() as t:
             root = Path(t)

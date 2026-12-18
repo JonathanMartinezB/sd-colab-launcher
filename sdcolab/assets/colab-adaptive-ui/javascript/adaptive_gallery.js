@@ -6,6 +6,8 @@
   const lastSeen = {};
 
   const app = () => (typeof gradioApp === "function" ? gradioApp() : document);
+  // cad_config.js (lo escribe el lanzador) define window.CAD_CONFIG = {layout: true|false}
+  const layoutOn = () => (window.CAD_CONFIG || {}).layout !== false;
 
   function currentImg(root) {
     return root.querySelector(".preview .media-button img, .preview .image-container img") ||
@@ -123,6 +125,53 @@
     });
   }
 
+  // Divisor arrastrable entre #<tab>_settings y #<tab>_results. Solo si son hermanos en la misma fila.
+  function pref(key, val) {
+    try {
+      if (val === undefined) return localStorage.getItem(key);
+      if (val === null) localStorage.removeItem(key); else localStorage.setItem(key, val);
+    } catch (e) { /* almacenamiento bloqueado */ }
+    return null;
+  }
+
+  function ensureSplitters() {
+    if (!layoutOn()) return;
+    const scope = app();
+    ["txt2img", "img2img"].forEach(function (tab) {
+      const left = scope.querySelector("#" + tab + "_settings");
+      const right = scope.querySelector("#" + tab + "_results");
+      if (!left || !right || left.dataset.cadSplit === "1" || left.parentElement !== right.parentElement) return;
+      const row = left.parentElement;
+      left.dataset.cadSplit = "1";
+      row.dataset.cadSplit = "1";
+      const bar = document.createElement("div");
+      bar.className = "cad-splitter";
+      bar.title = "Arrastra para cambiar el ancho (doble clic: restablecer)";
+      row.insertBefore(bar, right);
+      const key = "cadLeft_" + tab;
+      const saved = pref(key);
+      if (saved) row.style.setProperty("--cad-left", saved);
+      let dragging = false;
+      bar.addEventListener("pointerdown", function (e) {
+        dragging = true; bar.classList.add("cad-drag");
+        if (bar.setPointerCapture && e.pointerId !== undefined) { try { bar.setPointerCapture(e.pointerId); } catch (x) { /* ignorar */ } }
+        e.preventDefault();
+      });
+      document.addEventListener("pointermove", function (e) {
+        if (!dragging) return;
+        const r = row.getBoundingClientRect();
+        const px = Math.min(Math.max(e.clientX - r.left, 280), Math.max(r.width - 320, 280));
+        row.style.setProperty("--cad-left", Math.round(px) + "px");
+      });
+      document.addEventListener("pointerup", function () {
+        if (!dragging) return;
+        dragging = false; bar.classList.remove("cad-drag");
+        pref(key, row.style.getPropertyValue("--cad-left"));
+      });
+      bar.addEventListener("dblclick", function () { row.style.removeProperty("--cad-left"); pref(key, null); });
+    });
+  }
+
   function generating(tab) {
     const b = app().querySelector("#" + tab + "_interrupt");
     return !!(b && b.offsetParent !== null);  // visible = generando
@@ -178,5 +227,5 @@
     });
   }
 
-  setInterval(function () { ensureToolbars(); watchGalleries(); pollOpen(); }, 1500);
+  setInterval(function () { ensureToolbars(); ensureSplitters(); watchGalleries(); pollOpen(); }, 1500);
 })();

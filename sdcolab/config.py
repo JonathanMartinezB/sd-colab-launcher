@@ -103,6 +103,8 @@ EXTENSIONS: dict[str, ExtSpec] = {e.key: e for e in (
     ExtSpec("reactor", "https://codeberg.org/Gourieff/sd-webui-reactor",  # movido de GitHub a Codeberg
             
             note="Modelo inswapper: no se descarga aquí (ver README, sección 'Desconocido')."),
+    ExtSpec("dynamic_prompts", "https://github.com/adieyal/sd-dynamic-prompts",
+            note="Wildcards (__nombre__) en extensions/sd-dynamic-prompts/wildcards. Compatibilidad con Neo no garantizada."),
     ExtSpec("adetailer", "https://github.com/Bing-su/adetailer"),
     ExtSpec("tagcomplete", "https://github.com/DominikDoom/a1111-sd-webui-tagcomplete"),
     ExtSpec("civitai_browser", "https://github.com/BlafKing/sd-civitai-browser-plus",
@@ -111,6 +113,8 @@ EXTENSIONS: dict[str, ExtSpec] = {e.key: e for e in (
     ExtSpec("infinite_image_browsing", "https://github.com/zanllp/sd-webui-infinite-image-browsing",
             url_by_ui=(("neo", "https://github.com/Dusky-dev/infinite-image-browsing-xl"),),
             note="Explorador de imágenes con descarga por lotes. En Neo: fork probado en Neo (el upstream tenía conflictos)."),
+    ExtSpec("forge_neo_theme", "https://github.com/eduardoabreu81/forge-neo-theme", only_for=("neo",),
+            note="Tema visual modular para Neo (colores de acento, tarjetas planas). No cambia el layout."),
     ExtSpec("lobe_theme_neo", "https://github.com/LeonWGal/lobe-theme-neo", only_for=("neo",),
             note="Tema Lobe adaptado a Forge Neo (Gradio 4). Opcional; el Lobe original da fallos de layout en Neo."),
     ExtSpec("ultimate_upscale", "https://github.com/Coyote-A/ultimate-upscale-for-automatic1111"),
@@ -121,7 +125,7 @@ EXTENSIONS: dict[str, ExtSpec] = {e.key: e for e in (
             note="Forge/reForge traen ControlNet integrado (ASSUMED para classic/neo)."),
 )}
 
-DEFAULT_EXTENSIONS = ("reactor", "adetailer", "tagcomplete", "civitai_browser", "infinite_image_browsing",
+DEFAULT_EXTENSIONS = ("reactor", "adetailer", "tagcomplete", "dynamic_prompts", "civitai_browser", "infinite_image_browsing",
                       "ultimate_upscale", "controlnet")
 
 
@@ -152,6 +156,11 @@ class Config:
     prewarm: bool = True                # instalar torch/dependencias en segundo plano al instalar la UI
     extra_pip: str = ""                 # paquetes pip extra para el venv, separados por espacio
     adaptive_ui: bool = True            # extensión local: galería grande/adaptable + botones de descarga
+    adaptive_layout: bool = True        # False = solo botones/tira; sin columnas ni divisor (p. ej. con Lobe Theme)
+    gradio_theme: str = ""              # nombre de la galería de temas de Gradio (Settings > Gradio theme); "" = no tocar
+    tags_csv_url: str = ""              # tu lista de tags (CSV) -> TagComplete, como archivo principal
+    tags_csv_name: str = ""             # nombre del archivo en tags/ ("" = el de la URL)
+    wildcards_zip_url: str = ""         # zip de wildcards (URL directa o Google Drive) -> Dynamic Prompts
     gallery_height: str = "80vh"        # opción 'Gallery height' de Forge (CSS válido); "" = no tocar
     drive_outputs: bool = False         # guardar outputs/ en Google Drive (pide autorizar en la celda)
     outputs_sync_dir: str = ""          # p. ej. /content/drive/MyDrive/sd-outputs: copia las imágenes generadas

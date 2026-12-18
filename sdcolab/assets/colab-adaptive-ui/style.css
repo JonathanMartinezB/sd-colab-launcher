@@ -5,6 +5,7 @@
      .grid-container > button.thumbnail-lg           (rejilla, sin imagen seleccionada)
    Si algo no cambia: clic derecho > Inspeccionar y ajusta los selectores. */
 
+/* @layout-start */
 /* 1) Columna de resultados más ancha (la de ajustes cede espacio) */
 #txt2img_settings, #img2img_settings { flex: 1 1 0 !important; min-width: 340px !important; }
 #txt2img_results, #img2img_results   { flex: 2 1 0 !important; min-width: 0 !important; }
@@ -25,6 +26,22 @@
 :is(#txt2img_gallery, #img2img_gallery, #extras_gallery) .preview :is(.media-button, .image-container) img {
   width: 100% !important; height: 100% !important; max-height: none !important; object-fit: contain !important;
 }
+
+
+/* 3b) Divisor arrastrable entre ajustes y resultados (lo crea adaptive_gallery.js).
+       La imagen grande usa object-fit: contain: al cambiar el ancho de la columna, la imagen se reescala. */
+[data-cad-split="1"] > :is(#txt2img_settings, #img2img_settings) {
+  flex: 0 0 var(--cad-left, 38%) !important; max-width: 80% !important; min-width: 280px !important;
+}
+[data-cad-split="1"] > :is(#txt2img_results, #img2img_results) { flex: 1 1 0 !important; min-width: 0 !important; }
+.cad-splitter {
+  flex: 0 0 8px; align-self: stretch; cursor: col-resize; border-radius: 4px; opacity: .45;
+  background: var(--border-color-primary, #666); touch-action: none; user-select: none;
+}
+.cad-splitter:hover, .cad-splitter.cad-drag { opacity: 1; background: var(--color-accent, #ff9800); }
+@media (max-width: 900px) { .cad-splitter { display: none; } }
+
+/* @layout-end */
 
 /* 4) Tira de miniaturas: pequeña, en una fila, con scroll horizontal (revierte cualquier agrandado) */
 :is(#txt2img_gallery, #img2img_gallery, #extras_gallery) .preview .thumbnails {
@@ -58,9 +75,11 @@
 /* 7) Pantalla completa */
 :is(#txt2img_gallery, #img2img_gallery, #extras_gallery):fullscreen { min-height: 100vh !important; background: var(--background-fill-primary, #111); }
 
+/* @layout-start */
 /* 8) Móvil / ventana estrecha */
 @media (max-width: 900px) {
   #txt2img_results, #img2img_results { min-width: 100% !important; }
   :is(#txt2img_gallery, #img2img_gallery, #extras_gallery),
   :is(#txt2img_gallery, #img2img_gallery, #extras_gallery) :is(.fixed-height, .grid-wrap, .gallery-container) { min-height: 60vh !important; }
 }
+/* @layout-end */

@@ -62,6 +62,7 @@ install_ui(CFG)
 
 C4 = '''#@title 4 · Extensiones
 REACTOR = True  #@param {type:"boolean"}
+DYNAMIC_PROMPTS = True  #@param {type:"boolean"}
 ADETAILER = True  #@param {type:"boolean"}
 TAGCOMPLETE = True  #@param {type:"boolean"}
 CIVITAI_BROWSER = True  #@param {type:"boolean"}
@@ -70,8 +71,13 @@ CONTROLNET = True  #@param {type:"boolean"}
 TILED_DIFFUSION = False  #@param {type:"boolean"}
 REGIONAL_PROMPTER = False  #@param {type:"boolean"}
 INFINITE_IMAGE_BROWSING = True  #@param {type:"boolean"}
+FORGE_NEO_THEME = False  #@param {type:"boolean"}
 LOBE_THEME_NEO = False  #@param {type:"boolean"}
 ADAPTIVE_UI = True  #@param {type:"boolean"}
+ADAPTIVE_LAYOUT = True  #@param {type:"boolean"}
+#@markdown `ADAPTIVE_LAYOUT`: columna de resultados ancha + divisor arrastrable. **Desmárcalo si usas Lobe Theme** (trae su propio layout).
+GRADIO_THEME = ""  #@param {type:"string"}
+#@markdown `GRADIO_THEME`: tema de la galería de Gradio (`usuario/tema`, p. ej. `gradio/soft`). Solo colores. Vacío = no tocar.
 GALLERY_HEIGHT = "80vh"  #@param {type:"string"}
 #@markdown `GALLERY_HEIGHT`: opción nativa de Forge (CSS válido: `80vh`, `900px`). Vacío = no tocar.
 # ADAPTIVE_UI: galería de salida grande y adaptable (CSS/JS local, sin verificar en cada build).
@@ -85,14 +91,31 @@ EXTRA_EXTENSIONS = """
 """
 
 from sdcolab import install_extensions
-_on = {"reactor": REACTOR, "adetailer": ADETAILER,
+_on = {"reactor": REACTOR, "dynamic_prompts": DYNAMIC_PROMPTS, "adetailer": ADETAILER,
        "tagcomplete": TAGCOMPLETE, "civitai_browser": CIVITAI_BROWSER, "ultimate_upscale": ULTIMATE_UPSCALE,
        "controlnet": CONTROLNET, "tiled_diffusion": TILED_DIFFUSION, "regional_prompter": REGIONAL_PROMPTER,
-       "infinite_image_browsing": INFINITE_IMAGE_BROWSING, "lobe_theme_neo": LOBE_THEME_NEO}
+       "infinite_image_browsing": INFINITE_IMAGE_BROWSING, "lobe_theme_neo": LOBE_THEME_NEO,
+       "forge_neo_theme": FORGE_NEO_THEME}
 CFG.extensions = tuple(k for k, v in _on.items() if v)
 CFG.extra_extensions = EXTRA_EXTENSIONS
 CFG.adaptive_ui, CFG.gallery_height = ADAPTIVE_UI, GALLERY_HEIGHT.strip()
+CFG.adaptive_layout, CFG.gradio_theme = ADAPTIVE_LAYOUT, GRADIO_THEME.strip()
 install_extensions(CFG)
+'''
+
+C4B = '''#@title 4b · Tags y wildcards { display-mode: "form" }
+#@markdown **Lista de tags** (CSV `tag,tipo,conteo[,alias]`) → TagComplete, como archivo **principal**.
+TAGS_CSV_URL = "https://files.catbox.moe/xx6vpd.csv"  #@param {type:"string"}
+TAGS_CSV_NAME = ""  #@param {type:"string"}
+#@markdown `TAGS_CSV_NAME`: nombre del archivo en `tags/` (vacío = el de la URL).
+#@markdown **Wildcards** (.zip con .txt) → se extraen en `extensions/sd-dynamic-prompts/wildcards`.
+WILDCARDS_ZIP_URL = "https://drive.google.com/file/d/1LEOe4cOu00Z7vkZfXrMn99AroK6PhBpU/view?usp=drive_link"  #@param {type:"string"}
+#@markdown Si es de Google Drive, debe estar compartido como *Cualquier persona con el enlace*.
+
+from sdcolab import install_content
+CFG.tags_csv_url, CFG.tags_csv_name = TAGS_CSV_URL.strip(), TAGS_CSV_NAME.strip()
+CFG.wildcards_zip_url = WILDCARDS_ZIP_URL.strip()
+install_content(CFG)
 '''
 
 C5 = '''#@title 5 · Modelos (una URL o ID por línea; Civitai: URL de la página o ID de VERSIÓN)
@@ -191,7 +214,7 @@ nb = {
     "cells": [
         md("# Stable Diffusion · Colab Launcher\nRuntime con **GPU**. Ejecuta en orden: 1 → 2 → 3 → 4/5/6 → 7.\n"
            "Las celdas 4, 5 y 6 se pueden repetir cuando quieras añadir cosas (mientras la 7 no esté corriendo).\nAl terminar la celda 3, torch y las dependencias se instalan en segundo plano; la celda 7 espera a que acaben."),
-        code(C1), code(C2), code(C3), code(C4, False), code(C5, False), code(C6, False), code(C7), code(C8), code(C9),
+        code(C1), code(C2), code(C3), code(C4, False), code(C4B), code(C5, False), code(C6, False), code(C7), code(C8), code(C9),
     ],
     "metadata": {"accelerator": "GPU", "colab": {"gpuType": "T4", "provenance": []},
                  "kernelspec": {"display_name": "Python 3", "name": "python3"},

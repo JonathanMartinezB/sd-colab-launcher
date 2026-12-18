@@ -182,15 +182,24 @@ def link_shared(ui_dir: Path, shared: Path, ui_key: str = "") -> None:
         link.symlink_to(target_shared, target_is_directory=True)
 
 
-def install_adaptive_ui(ui_dir: Path) -> Result:
-    """Copia la extensión local colab-adaptive-ui (style.css + javascript/) a extensions/."""
+def install_adaptive_ui(ui_dir: Path, layout: bool = True) -> Result:
+    """Copia la extensión local colab-adaptive-ui. layout=False quita las reglas de columnas/altura/divisor."""
     src = Path(__file__).parent / "assets" / "colab-adaptive-ui"
     dst = ui_dir / "extensions" / "colab-adaptive-ui"
     try:
         shutil.copytree(src, dst, dirs_exist_ok=True)
+        css = (dst / "style.css").read_text(encoding="utf-8")
+        if not layout:
+            css = re.sub(r"/\* @layout-start \*/.*?/\* @layout-end \*/\n?", "", css, flags=re.S)
+        else:
+            css = css.replace("/* @layout-start */\n", "").replace("/* @layout-end */\n", "")
+        (dst / "style.css").write_text(css, encoding="utf-8")
+        (dst / "javascript" / "cad_config.js").write_text(
+            f"window.CAD_CONFIG = {json.dumps({'layout': layout})};\n", encoding="utf-8")
     except OSError as exc:
         return Result("adaptive_ui", False, f"no pude copiar la extensión: {exc}")
-    return Result("adaptive_ui", True, "galería grande/adaptable instalada (CSS/JS sin verificar en tu build)")
+    mode = "layout completo (columnas, altura, divisor)" if layout else "solo botones y tira (sin reglas de layout)"
+    return Result("adaptive_ui", True, f"{mode}; CSS/JS sin verificar en tu build")
 
 
 def install_extensions(ui_dir: Path, ui_key: str, names: tuple[str, ...],
@@ -351,3 +360,38 @@ def link_outputs(ui_dir: Path, dest: Path) -> Result:
     except OSError as exc:
         return Result("outputs", False, str(exc))
     return Result("outputs", True, f"outputs/ -> {dest}")
+
+
+def apply_theme_setting(ui_dir: Path, theme: str) -> Result:
+    """Escribe 'gradio_theme' (Settings > User interface > Gradio theme) en config.json. Nombre tipo 'usuario/tema'
+    de la galería de temas de Gradio; se descarga de Hugging Face al arrancar la UI."""
+    f = ui_dir / "config.json"
+    data: dict = {}
+    if f.is_file():
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return Result("gradio_theme", False, "config.json ilegible; no lo toco")
+    data["gradio_theme"] = theme
+    try:
+        f.write_text(json.dumps(data, indent=4, ensure_ascii=False), encoding="utf-8")
+    except OSError as exc:
+        return Result("gradio_theme", False, f"no pude escribir config.json: {exc}")
+    return Result("gradio_theme", True, f"'{theme}' (si el nombre no existe, la UI vuelve al tema por defecto)")
+
+
+def set_config_key(ui_dir: Path, key: str, value) -> str | None:
+    """Escribe una clave en config.json (con la UI parada). Devuelve un mensaje de error o None."""
+    f = ui_dir / "config.json"
+    data: dict = {}
+    if f.is_file():
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return "config.json ilegible; no lo toco"
+    data[key] = value
+    try:
+        f.write_text(json.dumps(data, indent=4, ensure_ascii=False), encoding="utf-8")
+    except OSError as exc:
+        return f"no pude escribir config.json: {exc}"
+    return None

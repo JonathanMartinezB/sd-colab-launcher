@@ -57,9 +57,23 @@ La casilla *ADAPTIVE_UI* (celda 4) instala la extensión local `colab-adaptive-u
 - **Outputs en Drive** (opcional, celda 3, *SAVE_OUTPUTS_TO_DRIVE*): `outputs/` → `MyDrive/sd-outputs/<ui>`.
 
 Corrección de la versión anterior: la regla de "imagen grande" (`.preview img`) también agrandaba las miniaturas de la tira y las apilaba. Ahora solo afecta a la imagen principal y la tira se fija a 72 px.
-Verificado: el JS contra una maqueta del DOM de Gradio 4.40 (11 comprobaciones, `tests/js/gallery.test.js`, necesita `npm i jsdom`). **No verificado**: el CSS ni los selectores reales de tu build (no hay navegador aquí). Si algo no cambia, clic derecho → Inspeccionar y pásame las clases.
+Verificado: el JS contra una maqueta del DOM de Gradio 4.40 (22 comprobaciones en `tests/js/gallery.test.js` y `tests/js/splitter.test.js`; necesitan `npm i jsdom`). **No verificado**: el CSS ni los selectores reales de tu build (no hay navegador aquí). Si algo no cambia, clic derecho → Inspeccionar y pásame las clases.
 
-Extensiones/temas relacionados (se instalan según la UI):
+## Tus tags y wildcards (celda 4b)
+- **Lista de tags (CSV)**: se descarga, se valida (no HTML, filas, 2.ª columna numérica) y se copia a `extensions/a1111-sd-webui-tagcomplete/tags/`. Se pone como archivo **principal** escribiendo `tac_tagFile` en `config.json` (es la opción *Tag filename* de TagComplete). Se quita el BOM y se copian los colores por tipo de `danbooru` en `colors.json` para ese archivo. Formato esperado por TagComplete: `tag,tipo,conteo[,alias]`. Nunca pisa `danbooru.csv`/`e621.csv`.
+- **Wildcards (.zip)**: se extraen en `extensions/sd-dynamic-prompts/wildcards` (TagComplete también los autocompleta). Extracción propia: rechaza rutas fuera de la carpeta (zip-slip), zips de más de 2 GB o 200 000 archivos, ignora `__MACOSX`/`.DS_Store`, normaliza rutas con `\` y aplana una carpeta envolvente `wildcards/`.
+- **Google Drive**: se usa `gdown --fuzzy`; el archivo debe estar compartido como *Cualquier persona con el enlace*.
+- Si falta TagComplete o Dynamic Prompts, se instalan solos. Dynamic Prompts: compatibilidad con Neo no garantizada por su autor; no lo mezcles con `stable-diffusion-webui-wildcards`.
+- Verificado aquí con zips/CSV de prueba y un servidor local; **no** contra catbox ni Drive.
+
+## Temas y layout
+- **Divisor arrastrable** (con *ADAPTIVE_LAYOUT*): barra entre ajustes y resultados; arrastra para cambiar el ancho (doble clic: restablecer; se recuerda). La imagen grande usa `object-fit: contain`, así que se reescala sola al cambiar el ancho. Si los dos paneles no son hermanos en tu build, no toca nada.
+- **Lobe Theme Neo** (`LeonWGal/lobe-theme-neo`, opcional): trae su propio *SplitView*, con el que mi CSS de galería puede pelearse (la imagen no se reescalaba). **Si lo usas, desmarca ADAPTIVE_LAYOUT** (quedan solo la barra de botones y la tira). Otros usuarios reportan fallos de layout del Lobe original en Neo y congelamientos de la UI (el autor de una variante lo dice).
+- **Forge Neo Theme** (`eduardoabreu81/forge-neo-theme`, opcional): colores de acento, tarjetas planas, módulos activables. No cambia el layout, así que convive con ADAPTIVE_LAYOUT.
+- **Tema nativo de Gradio** (*GRADIO_THEME*, p. ej. `gradio/soft`): solo colores; se descarga de Hugging Face al arrancar. Mismo ajuste que *Settings → User interface → Gradio theme*. Los nombres de la galería de Gradio no los he verificado uno a uno.
+- Tampoco he verificado Cozy-Nest (Nevysha) en Neo.
+
+Extensiones relacionadas:
 - **Infinite Image Browsing** (por defecto): explorador de imágenes con descarga por lotes. En Neo se usa el fork `Dusky-dev/infinite-image-browsing-xl` (declara pruebas en Neo; instala `pillow-jxl-plugin`).
 - **sd-civitai-browser-neo** en Neo (solo Gradio 4) en lugar de Civitai Browser+.
 - **Lobe Theme Neo** (opcional, solo Neo): tema adaptado a Gradio 4. Tercero, sin verificar aquí; el Lobe original tiene fallos de layout en Neo según otros usuarios.

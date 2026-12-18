@@ -13,9 +13,10 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from . import content
 from . import installer as ins
 from . import tunnel
-from .config import EMBEDDINGS, UIS, Config
+from .config import EMBEDDINGS, EXTENSIONS, UIS, Config
 from .downloader import Entry, download_entry, parse_entries, repair_names
 from .keys import get_key
 from .util import brief, mask, register_secret, say
@@ -312,12 +313,43 @@ def install_extensions(cfg: Config) -> None:
     res = ins.install_extensions(ui_dir, cfg.ui, cfg.extensions, tuple(extra), cfg.update)
     res.append(ins.check_builtin_latent(ui_dir, cfg.ui))
     if cfg.adaptive_ui:
-        res.append(ins.install_adaptive_ui(ui_dir))
+        res.append(ins.install_adaptive_ui(ui_dir, cfg.adaptive_layout))
+    if cfg.gradio_theme.strip():
+        res.append(ins.apply_theme_setting(ui_dir, cfg.gradio_theme.strip()))
     if cfg.gallery_height.strip():
         res.append(ins.apply_gallery_settings(ui_dir, cfg.gallery_height.strip()))
     _report("Extensiones", res)
     if cfg.prewarm:
         start_prewarm(cfg, ui_dir, venv, "full")
+    say(prewarm_status())
+
+
+def install_content(cfg: Config) -> None:
+    """Tu lista de tags (principal en TagComplete) y tus wildcards (zip) en Dynamic Prompts."""
+    cfg.validate()
+    ui_dir, _, _ = _require_ui(cfg)
+    work = Path(cfg.workdir) / "downloads"
+    res: list[ins.Result] = []
+    jobs = []
+    if cfg.tags_csv_url.strip():
+        jobs.append(("tags_csv", "tagcomplete", cfg.tags_csv_url.strip(), work / "tags.csv",
+                     lambda src, u=cfg.tags_csv_url.strip(): content.install_tag_csv(ui_dir, src, cfg.tags_csv_name, u)))
+    if cfg.wildcards_zip_url.strip():
+        jobs.append(("wildcards", "dynamic_prompts", cfg.wildcards_zip_url.strip(), work / "wildcards.zip",
+                     lambda src: content.install_wildcards_zip(ui_dir, src)))
+    if not jobs:
+        say("Nada que instalar: pon la URL del CSV y/o del zip de wildcards.")
+        return
+    for label, ext, url, dest, installer in jobs:
+        spec = EXTENSIONS[ext]
+        if not (ui_dir / "extensions" / ins.repo_name(spec.url_for(cfg.ui))).is_dir():
+            res += ins.install_extensions(ui_dir, cfg.ui, (ext,), (), cfg.update)   # falta la extensión: se instala
+        try:
+            res.append(installer(content.fetch_any(url, dest)))
+        except Exception as exc:
+            hint = " (en Drive, el archivo debe estar compartido como 'Cualquier persona con el enlace')" if content.is_gdrive(url) else ""
+            res.append(ins.Result(label, False, f"descarga fallida: {brief(exc)}{hint}"))
+    _report("Tags y wildcards", res)
     say(prewarm_status())
 
 
